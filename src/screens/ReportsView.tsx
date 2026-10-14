@@ -7,9 +7,10 @@ import type { ReportRow } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { formatDate, monthsAgo, toIsoDate } from "../format";
 import { useFocusLoad } from "../hooks/useFocusLoad";
-import { LIVE } from "../api/live";
 import { radius, spacing, usePalette } from "../theme";
-import { Badge, Banner, Button, EmptyState } from "../ui";
+import { Badge, Banner, Button, EmptyState, Segmented } from "../ui";
+import ScheduleBoard, { type BoardDuty } from "../ui/ScheduleBoard";
+import { LIVE } from "../api/live";
 
 const RANGES = [
   { label: "Last month", months: 1 },
@@ -29,11 +30,26 @@ function availabilityNote(row: ReportRow): string | null {
 // Schedule › History (members with the Reports "view" right).
 //
 // "Who did what" on past Sundays, like the desktop Reports tab: pick a
-// range, optionally search for a member or duty. Members with the Reports
+// range, optionally search for a member or duty. Board / List picks the
+// layout: Board shows the Sundays as one grid like the Schedule's month
+// view (ui/ScheduleBoard, read-only), List a row per duty. Members with the Reports
 // "create" right (Save Report on the desktop) can share it as text.
 export default function ReportsView() {
   const palette = usePalette();
-  const { access } = useAuth();
+  const { access, user } = useAuth();
+  const [layout, setLayoutState] = useState<"board" | "list">(rememberedLayout);
+  const setLayout = (next: "board" | "list") => {
+    rememberedLayout = next;
+    setLayoutState(next);
+  };
+  // Members' colors for the board's badges (report rows carry only names).
+  const [colors, setColors] = useState<Map<number, string>>(new Map());
+  useEffect(() => {
+    api.members
+      .list()
+      .then((people) => setColors(new Map(people.map((member) => [member.id, member.color]))))
+      .catch(() => {});
+  }, []);
   const [months, setMonths] = useState(3);
   const [query, setQuery] = useState("");
   const from = monthsAgo(months);
@@ -67,6 +83,107 @@ export default function ReportsView() {
 
   const canShare = access.sections.reports.create && sections.length > 0;
 
+  const header = (
+    <View style={{ gap: spacing.md }}>
+      <Segmented
+        options={[
+          { key: "board", label: "Board", icon: "grid-outline" },
+          { key: "list", label: "List", icon: "list-outline" },
+        ]}
+        value={layout}
+        onChange={setLayout}
+      />
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.sm }}>
+        {RANGES.map((range) => {
+          const active = range.months === months;
+          const tint = palette.dark ? palette.accentText : palette.primary;
+          return (
+            <Pressable
+              key={range.months}
+              onPress={() => setMonths(range.months)}
+              style={[
+                styles.chip,
+                { borderColor: active ? tint : palette.inputBorder, backgroundColor: active ? `${tint}22` : palette.surface },
+              ]}
+            >
+              <Text style={[styles.chipText, { color: active ? tint : palette.softText }]}>{range.label}</Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+      <View style={[styles.search, { backgroundColor: palette.input, borderColor: palette.inputBorder }]}>
+        <Ionicons name="search" size={18} color={palette.faintText} />
+        <TextInput
+          style={[styles.searchInput, { color: palette.text }]}
+          placeholder="Filter by member or duty"
+          placeholderTextColor={palette.faintText}
+          value={query}
+          onChangeText={setQuery}
+          autoCorrect={false}
+          clearButtonMode="while-editing"
+        />
+      </View>
+      {error ? <Banner tone="error">{error}</Banner> : null}
+      {sections.length > 0 ? (
+        <Text style={{ color: palette.mutedText, fontSize: 13 }}>
+          {sections.length} {sections.length === 1 ? "Sunday" : "Sundays"} · {formatDate(from)} – {formatDate(to)}
+        </Text>
+      ) : null}
+      {canShare ? (
+        <Button title="Share Report" icon="share-outline" variant="secondary" onPress={() => shareReport(sections)} />
+      ) : null}
+    </View>
+  );
+  const emptyState = (
+    loading ? null : (
+      <EmptyState
+        icon="document-text-outline"
+        title={rows.length === 0 ? "No schedules in this range" : "Nothing matches"}
+        message={rows.length === 0 ? "Try a longer range." : "Try a different name or duty."}
+      />
+    )
+  );
+  const refreshControl = <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={palette.primary} />;
+
+  if (layout === "board") {
+    const toBoardDuty = (row: ReportRow): BoardDuty => ({
+      id: row.duty_id,
+      service_date: row.service_date,
+      duty_type_id: null,
+      duty_type_name: row.duty_type_name,
+      duty_type_icon: row.duty_type_icon,
+      member_id: row.member_id,
+      member_name: row.member_name,
+      member_color: row.member_id !== null ? colors.get(row.member_id) : null,
+      support_member_id: row.support_member_id,
+      support_member_name: row.support_member_name,
+      support_member_color: row.support_member_id !== null ? colors.get(row.support_member_id) : null,
+      notes: row.notes,
+      member_tag: availabilityNote(row),
+    });
+    // One grid like the Schedule's month view: a row per Sunday (oldest
+    // first, under month headings), a column per duty.
+    return (
+      <ScrollView
+        style={{ backgroundColor: palette.background }}
+        contentContainerStyle={[styles.content, { gap: spacing.md }, sections.length === 0 && { flexGrow: 1 }]}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={refreshControl}
+      >
+        {header}
+        {sections.length > 0 ? (
+          <ScheduleBoard
+            dates={sections.map((section) => section.title).sort()}
+            duties={sections.flatMap((section) => section.data.map(toBoardDuty))}
+            highlightMemberId={user?.id}
+          />
+        ) : (
+          emptyState
+        )}
+      </ScrollView>
+    );
+  }
+
   return (
     <SectionList
       style={{ backgroundColor: palette.background }}
@@ -75,50 +192,8 @@ export default function ReportsView() {
       keyExtractor={(row) => String(row.duty_id)}
       stickySectionHeadersEnabled={false}
       keyboardShouldPersistTaps="handled"
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={palette.primary} />}
-      ListHeaderComponent={
-        <View style={{ gap: spacing.md }}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.sm }}>
-            {RANGES.map((range) => {
-              const active = range.months === months;
-              const tint = palette.dark ? palette.accentText : palette.primary;
-              return (
-                <Pressable
-                  key={range.months}
-                  onPress={() => setMonths(range.months)}
-                  style={[
-                    styles.chip,
-                    { borderColor: active ? tint : palette.inputBorder, backgroundColor: active ? `${tint}22` : palette.surface },
-                  ]}
-                >
-                  <Text style={[styles.chipText, { color: active ? tint : palette.softText }]}>{range.label}</Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-          <View style={[styles.search, { backgroundColor: palette.input, borderColor: palette.inputBorder }]}>
-            <Ionicons name="search" size={18} color={palette.faintText} />
-            <TextInput
-              style={[styles.searchInput, { color: palette.text }]}
-              placeholder="Filter by member or duty"
-              placeholderTextColor={palette.faintText}
-              value={query}
-              onChangeText={setQuery}
-              autoCorrect={false}
-              clearButtonMode="while-editing"
-            />
-          </View>
-          {error ? <Banner tone="error">{error}</Banner> : null}
-          {sections.length > 0 ? (
-            <Text style={{ color: palette.mutedText, fontSize: 13 }}>
-              {sections.length} {sections.length === 1 ? "Sunday" : "Sundays"} · {formatDate(from)} – {formatDate(to)}
-            </Text>
-          ) : null}
-          {canShare ? (
-            <Button title="Share Report" icon="share-outline" variant="secondary" onPress={() => shareReport(sections)} />
-          ) : null}
-        </View>
-      }
+      refreshControl={refreshControl}
+      ListHeaderComponent={header}
       renderSectionHeader={({ section }) => (
         <Text style={[styles.sectionTitle, { color: palette.strongText }]}>{formatDate(section.title)}</Text>
       )}
@@ -150,18 +225,13 @@ export default function ReportsView() {
           {row.notes ? <Text style={[styles.notes, { color: palette.mutedText }]}>{row.notes}</Text> : null}
         </View>
       )}
-      ListEmptyComponent={
-        loading ? null : (
-          <EmptyState
-            icon="document-text-outline"
-            title={rows.length === 0 ? "No schedules in this range" : "Nothing matches"}
-            message={rows.length === 0 ? "Try a longer range." : "Try a different name or duty."}
-          />
-        )
-      }
+      ListEmptyComponent={emptyState}
     />
   );
 }
+
+// Board or List, kept while the app is open.
+let rememberedLayout: "board" | "list" = "board";
 
 function shareReport(sections: { title: string; data: ReportRow[] }[]) {
   const lines: string[] = ["Sunday Serving Report", ""];

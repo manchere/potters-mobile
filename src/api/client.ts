@@ -2,6 +2,8 @@ import { API_BASE_URL, REQUEST_TIMEOUT_MS } from "../config";
 import * as authStorage from "./authStorage";
 import type {
   Access,
+  AiFillRequest,
+  AiFillResult,
   Duty,
   DutyInput,
   DutyType,
@@ -135,6 +137,10 @@ export const api = {
   schedule: {
     // Everyone serving on one Sunday ("YYYY-MM-DD").
     forDate: (date: string) => request<ScheduleDay>(`/api/schedule/${date}`),
+    // Admins only. Suggests who serves on the coming Sundays' empty duties;
+    // saves nothing (see AiFillResult).
+    aiFill: (input: AiFillRequest) =>
+      request<AiFillResult>("/api/schedule/ai-fill", { method: "POST", body: JSON.stringify(input) }),
   },
   dutyTypes: {
     list: () => request<DutyType[]>("/api/duty-types"),

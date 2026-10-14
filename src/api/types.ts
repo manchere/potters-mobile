@@ -122,6 +122,21 @@ export interface DutyInput {
   notes: string;
 }
 
+// POST /api/schedule/ai-fill (Admins only): who the AI suggests for the
+// empty duties of the next few Sundays. Proposals aren't saved -- each one
+// the Admin keeps is sent to POST /api/duties. unfilled are the empty
+// duties nobody suitable was free for.
+export interface AiFillRequest {
+  sundays: number;
+  duty_type_ids?: number[];
+  instructions?: string;
+}
+
+export interface AiFillResult {
+  proposals: Omit<Duty, "id">[];
+  unfilled: { service_date: string; duty_type_id: number; duty_type_name: string; duty_type_icon: string }[];
+}
+
 // One duty in a schedule report (desktop Reports tab).
 export interface ReportRow {
   duty_id: number;

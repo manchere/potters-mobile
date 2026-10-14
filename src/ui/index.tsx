@@ -30,6 +30,7 @@ export function Screen({
   padded = true,
   safeTop = false,
   scrollRef,
+  scrollEnabled = true,
 }: {
   children: ReactNode;
   refreshing?: boolean;
@@ -39,12 +40,15 @@ export function Screen({
   safeTop?: boolean;
   // To scroll the body from code (e.g. jump to a section).
   scrollRef?: Ref<ScrollView>;
+  // false holds the body still, e.g. while something is being dragged.
+  scrollEnabled?: boolean;
 }) {
   const palette = usePalette();
   const content = padded ? { padding: spacing.lg, gap: spacing.md } : undefined;
   const body = scroll ? (
     <ScrollView
       ref={scrollRef}
+      scrollEnabled={scrollEnabled}
       contentContainerStyle={[content, { flexGrow: 1 }]}
       keyboardShouldPersistTaps="handled"
       refreshControl={

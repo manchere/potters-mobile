@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Duty, Song } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import AddItemScreen from "../screens/AddItemScreen";
+import AiFillScreen from "../screens/AiFillScreen";
 import AvailabilityCalendarScreen from "../screens/AvailabilityCalendarScreen";
 import DutyEditScreen from "../screens/DutyEditScreen";
 import FeedbackScreen from "../screens/FeedbackScreen";
@@ -44,6 +45,8 @@ export type RootStackParamList = {
   Tabs: NavigatorScreenParams<TabParamList> | undefined;
   // Admins only; no duty means adding one to that Sunday.
   DutyEdit: { date: string; duty?: Duty };
+  // Admins only: AI suggestions for the coming Sundays' empty duties.
+  AiFill: undefined;
   Songs: undefined;
   SongDetail: { song: Song };
   // No song means adding one.
@@ -153,6 +156,7 @@ export default function RootNavigator() {
           <>
             <Stack.Screen name="Tabs" component={Tabs} options={{ headerShown: false }} />
             <Stack.Screen name="DutyEdit" component={DutyEditScreen} options={{ title: "Duty", presentation: "modal" }} />
+            <Stack.Screen name="AiFill" component={AiFillScreen} options={{ title: "Fill with AI", presentation: "modal" }} />
             <Stack.Screen name="Songs" component={SongsScreen} options={{ title: "Songs" }} />
             <Stack.Screen name="SongDetail" component={SongDetailScreen} options={{ title: "Song" }} />
             <Stack.Screen name="SongEdit" component={SongEditScreen} options={{ title: "Song" }} />
