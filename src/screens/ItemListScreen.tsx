@@ -9,6 +9,7 @@ import { useFocusLoad } from "../hooks/useFocusLoad";
 import { useAppNavigation } from "../navigation";
 import { radius, spacing, statusColors, usePalette } from "../theme";
 import { Banner, Button, EmptyState, StatusBadge } from "../ui";
+import { LIVE } from "../api/live";
 
 const FILTERS: (ItemStatus | "all")[] = ["all", "available", "missing", "broken", "lost"];
 
@@ -21,7 +22,7 @@ export default function ItemListScreen() {
   const { access } = useAuth();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<ItemStatus | "all">("all");
-  const { data: items, loading, refreshing, error, refresh } = useFocusLoad<Item[]>(() => api.items.list(), []);
+  const { data: items, loading, refreshing, error, refresh } = useFocusLoad<Item[]>(() => api.items.list(), [], LIVE.items);
 
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const shown = items

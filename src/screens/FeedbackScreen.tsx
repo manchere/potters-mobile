@@ -10,6 +10,7 @@ import { useFocusLoad } from "../hooks/useFocusLoad";
 import { radius, spacing, usePalette } from "../theme";
 import { Badge, Banner, Button, Card, EmptyState, Screen, SectionTitle, TextField, type IconName } from "../ui";
 import { confirmAction } from "../ui/confirm";
+import { LIVE } from "../api/live";
 
 const KINDS: { kind: FeedbackKind; label: string; icon: IconName; hint: string }[] = [
   { kind: "bug", label: "Problem", icon: "bug-outline", hint: "Something isn't working" },
@@ -37,6 +38,7 @@ export default function FeedbackScreen() {
   const { data: requests, setData, refreshing, error, refresh } = useFocusLoad<Feedback[]>(
     () => (canHandle ? api.feedback.list() : Promise.resolve([])),
     [],
+    LIVE.feedback,
   );
 
   const send = async () => {

@@ -9,6 +9,7 @@ import { useFocusLoad } from "../hooks/useFocusLoad";
 import { useAppNavigation } from "../navigation";
 import { radius, spacing, usePalette } from "../theme";
 import { Badge, Banner, Button, EmptyState } from "../ui";
+import { LIVE } from "../api/live";
 
 // The worship song library (desktop Songs tab): search by title, artist or
 // lyrics. Add shows only for members with the Songs "create" right.
@@ -17,7 +18,7 @@ export default function SongsScreen() {
   const palette = usePalette();
   const { access } = useAuth();
   const [query, setQuery] = useState("");
-  const { data: songs, loading, refreshing, error, refresh } = useFocusLoad<Song[]>(() => api.songs.list(), []);
+  const { data: songs, loading, refreshing, error, refresh } = useFocusLoad<Song[]>(() => api.songs.list(), [], LIVE.songs);
 
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const shown = songs.filter((song) => {

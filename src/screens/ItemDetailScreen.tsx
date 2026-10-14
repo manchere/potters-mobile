@@ -11,6 +11,7 @@ import type { RootStackParamList } from "../navigation";
 import { radius, spacing, statusColors, usePalette } from "../theme";
 import { Banner, Button, Card, Loading, Screen, SectionTitle, StatusBadge, type IconName } from "../ui";
 import { confirmAction } from "../ui/confirm";
+import { LIVE } from "../api/live";
 
 const STATUSES: ItemStatus[] = ["available", "missing", "broken", "lost"];
 
@@ -24,7 +25,7 @@ export default function ItemDetailScreen({ route, navigation }: Props) {
   const palette = usePalette();
   const { access } = useAuth();
   const rights = access.sections.inventory;
-  const { data: item, setData, loading, refreshing, error, refresh } = useFocusLoad<Item | null>(() => api.items.get(itemId), null);
+  const { data: item, setData, loading, refreshing, error, refresh } = useFocusLoad<Item | null>(() => api.items.get(itemId), null, LIVE.items);
   const [actionError, setActionError] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
 

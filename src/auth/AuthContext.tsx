@@ -4,6 +4,7 @@ import * as authStorage from "../api/authStorage";
 import { api, ApiError, setUnauthorizedHandler } from "../api/client";
 import type { Access, User } from "../api/types";
 import { defaultAccess } from "./access";
+import { LIVE, startLive, stopLive, useLiveChanges } from "../api/live";
 
 type AuthState = {
   // "loading" only while the saved sign-in is read at launch.
@@ -70,6 +71,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(updated);
     authStorage.setUser(updated);
   }, []);
+
+  // Live updates while signed in; rights follow access rules and the
+  // coming Sunday's duties, so re-read them when either changes.
+  useEffect(() => {
+    if (status === "signedIn") {
+      startLive();
+    } else {
+      stopLive();
+    }
+  }, [status]);
+  useLiveChanges(LIVE.access, () => {
+    if (status === "signedIn") {
+      refreshAccess();
+    }
+  });
 
   useEffect(() => {
     setUnauthorizedHandler(() => {

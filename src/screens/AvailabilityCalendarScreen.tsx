@@ -11,6 +11,7 @@ import type { TabParamList } from "../navigation";
 import { radius, spacing, usePalette } from "../theme";
 import { Banner, Card, Screen, SectionTitle } from "../ui";
 import RequestCard from "../ui/RequestCard";
+import { LIVE } from "../api/live";
 
 type CalendarData = { marks: AvailabilityMark[]; duties: Duty[]; requests: NonAvailabilityRequest[] };
 
@@ -41,6 +42,7 @@ export default function AvailabilityCalendarScreen() {
       return { marks, duties, requests };
     },
     { marks: [], duties: [], requests: [] },
+    LIVE.calendar,
   );
   // Opened with focus "requests" (Home's "My requests"): scroll to them
   // once they've been laid out.

@@ -13,6 +13,7 @@ import { useAppNavigation, type ScheduleView } from "../navigation";
 import { radius, spacing, usePalette } from "../theme";
 import { Banner, Card, MemberBadge, SectionTitle, type IconName } from "../ui";
 import DutyCard from "../ui/DutyCard";
+import { LIVE } from "../api/live";
 
 type HomeData = { duties: Duty[]; requests: NonAvailabilityRequest[] };
 
@@ -41,6 +42,7 @@ export default function MemberHomeScreen() {
       return { duties, requests };
     },
     { duties: [], requests: [] },
+    LIVE.myDuties,
   );
 
   // The shortcuts the member chose (null: the defaults), and whether

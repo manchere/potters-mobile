@@ -8,6 +8,7 @@ import type { Duty, ScheduleDay } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { addDays, formatDate, relativeSunday, toIsoDate, upcomingSunday } from "../format";
 import { useFocusLoad } from "../hooks/useFocusLoad";
+import { LIVE } from "../api/live";
 import { useAppNavigation, type ScheduleView, type TabParamList } from "../navigation";
 import { spacing, usePalette } from "../theme";
 import { Badge, Banner, Button, Card, DutyPill, EmptyState, MemberBadge, Screen, Segmented, type IconName } from "../ui";
@@ -64,6 +65,7 @@ function SundayView() {
   const { data, loading, refreshing, error, refresh } = useFocusLoad<ScheduleDay | null>(
     () => api.schedule.forDate(date),
     null,
+    LIVE.schedule,
   );
 
   // A new Sunday was picked: load it (coming into view loads it already).

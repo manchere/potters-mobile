@@ -7,6 +7,7 @@ import type { ReportRow } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { formatDate, monthsAgo, toIsoDate } from "../format";
 import { useFocusLoad } from "../hooks/useFocusLoad";
+import { LIVE } from "../api/live";
 import { radius, spacing, usePalette } from "../theme";
 import { Badge, Banner, Button, EmptyState } from "../ui";
 
@@ -37,7 +38,7 @@ export default function ReportsView() {
   const [query, setQuery] = useState("");
   const from = monthsAgo(months);
   const to = toIsoDate(new Date());
-  const { data: rows, loading, refreshing, error, refresh } = useFocusLoad<ReportRow[]>(() => api.reports.schedule(from, to), []);
+  const { data: rows, loading, refreshing, error, refresh } = useFocusLoad<ReportRow[]>(() => api.reports.schedule(from, to), [], LIVE.schedule);
 
   const firstRender = useRef(true);
   useEffect(() => {

@@ -8,6 +8,7 @@ import { useAppNavigation } from "../navigation";
 import { spacing, usePalette } from "../theme";
 import { Banner, Button, EmptyState } from "../ui";
 import DutyCard from "../ui/DutyCard";
+import { LIVE } from "../api/live";
 
 // Schedule › My duties.
 //
@@ -18,7 +19,7 @@ import DutyCard from "../ui/DutyCard";
 export default function MyDutiesView() {
   const navigation = useAppNavigation();
   const palette = usePalette();
-  const { data: duties, loading, refreshing, error, refresh } = useFocusLoad<Duty[]>(() => api.duties.listMine(), []);
+  const { data: duties, loading, refreshing, error, refresh } = useFocusLoad<Duty[]>(() => api.duties.listMine(), [], LIVE.myDuties);
 
   const sections: { title: string; subtitle: string; data: Duty[] }[] = [];
   for (const duty of duties) {
