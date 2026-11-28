@@ -1,37 +1,42 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRoute, type RouteProp } from "@react-navigation/native";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { api } from "../api/client";
 import type { AvailabilityMark, Duty, NonAvailabilityRequest } from "../api/types";
-import { formatDate, MONTH_NAMES, parseDate, sundaysInMonth, toIsoDate } from "../format";
+import { addDays, formatDate, MONTH_NAMES, parseDate, toIsoDate, upcomingSunday } from "../format";
 import { useFocusLoad } from "../hooks/useFocusLoad";
 import type { TabParamList } from "../navigation";
-import { radius, spacing, usePalette } from "../theme";
+import { radius, sundayColors, spacing, usePalette } from "../theme";
 import { Banner, Card, Screen, SectionTitle } from "../ui";
 import RequestCard from "../ui/RequestCard";
 import { LIVE } from "../api/live";
 
 type CalendarData = { marks: AvailabilityMark[]; duties: Duty[]; requests: NonAvailabilityRequest[] };
 
-const DUTY_GOLD = "#d4a72c";
+// Every Sunday button is the same square, whatever it says.
+const SUNDAY_SIZE = 80;
+const SUNDAYS_SHOWN = 52;
+
+type SundayState = "away" | "pending" | "duty" | "free";
+const STATE_LABELS: Record<SundayState, string> = { away: "Away", pending: "Pending", duty: "On duty", free: "Free" };
 
 // Time off, in one place: the Sundays you'll be away and the time-off
 // requests you've sent about specific duties.
 //
-// FR6 / FR-3.1/3.2: tap the Sundays you expect to be away. Only Sundays are
-// shown -- duties only happen on Sundays, so no other day needs marking.
-// Informational only -- no message or approval; it's being scheduled on a
-// marked day that triggers the time-off request flow (FR-4.2, flagged on
-// Home/My Duties). Sundays you have a duty get a gold dot, so clashes are
-// easy to spot.
+// FR6 / FR-3.1/3.2: a strip of the coming year's Sundays, all the same square
+// button, to swipe through and tap the ones you expect to be away. Only
+// Sundays -- duties only happen on Sundays. Marking is informational only;
+// it's being scheduled on a marked day that triggers the time-off request
+// flow (FR-4.2, flagged on Home/My Duties). Each Sunday is colored: red away
+// (marked, or time off approved), orange a time-off request pending, green
+// on duty.
 //
 // FR8 / FR-4.5: below, every request sent, newest first, with its status.
 export default function AvailabilityCalendarScreen() {
   const palette = usePalette();
   const now = new Date();
-  const [month, setMonth] = useState({ year: now.getFullYear(), month: now.getMonth() });
   const { data, setData, refreshing, error, refresh } = useFocusLoad<CalendarData>(
     async () => {
       const [marks, duties, requests] = await Promise.all([
@@ -65,12 +70,24 @@ export default function AvailabilityCalendarScreen() {
   const away = data.marks.map((mark) => mark.date);
   const dutyDates = new Set(data.duties.map((duty) => duty.service_date));
 
-  const isCurrentMonth = month.year === now.getFullYear() && month.month === now.getMonth();
-  const stepMonth = (delta: number) =>
-    setMonth(({ year, month: m }) => {
-      const next = new Date(year, m + delta, 1);
-      return { year: next.getFullYear(), month: next.getMonth() };
-    });
+  // Every Sunday from the upcoming one, a year ahead, in one strip.
+  const sundays: string[] = [];
+  for (let date = upcomingSunday(now), i = 0; i < SUNDAYS_SHOWN; date = addDays(date, 7), i++) {
+    sundays.push(toIsoDate(date));
+  }
+  // Away wins (you won't be there), then a pending request, then a duty.
+  const requestsByDate = new Map<string, NonAvailabilityRequest[]>();
+  for (const request of data.requests) {
+    if (!request.service_date) continue;
+    requestsByDate.set(request.service_date, [...(requestsByDate.get(request.service_date) ?? []), request]);
+  }
+  const stateOf = (date: string): SundayState => {
+    const requests = requestsByDate.get(date) ?? [];
+    if (away.includes(date) || requests.some((r) => r.status === "approved")) return "away";
+    if (requests.some((r) => r.status === "pending")) return "pending";
+    if (dutyDates.has(date)) return "duty";
+    return "free";
+  };
 
   const toggle = async (date: string) => {
     if (date < today) return;
@@ -93,69 +110,50 @@ export default function AvailabilityCalendarScreen() {
   };
 
   const upcomingAway = away.filter((date) => date >= today).sort();
-  const tint = palette.dark ? palette.accentText : palette.primary;
 
   return (
     <Screen refreshing={refreshing} onRefresh={refresh} scrollRef={scrollRef}>
-      <Banner tone="info">Tap a Sunday you expect to be away from church. Tap it again to undo.</Banner>
+      <Banner tone="info">Swipe through the Sundays and tap one you expect to be away from church. Tap it again to undo.</Banner>
       {error ? <Banner tone="error">{error}</Banner> : null}
 
       <Card style={{ gap: spacing.md }}>
-        <View style={styles.monthRow}>
-          <Pressable
-            onPress={() => stepMonth(-1)}
-            disabled={isCurrentMonth}
-            hitSlop={10}
-            accessibilityLabel="Previous month"
-          >
-            <Ionicons name="chevron-back" size={22} color={isCurrentMonth ? palette.faintText : tint} />
-          </Pressable>
-          <Text style={[styles.monthTitle, { color: palette.strongText }]}>
-            {MONTH_NAMES[month.month]} {month.year}
-          </Text>
-          <Pressable onPress={() => stepMonth(1)} hitSlop={10} accessibilityLabel="Next month">
-            <Ionicons name="chevron-forward" size={22} color={tint} />
-          </Pressable>
-        </View>
-
-        <View style={styles.sundays}>
-          {sundaysInMonth(month.year, month.month).map((date) => {
-            const past = date < today;
-            const isAway = away.includes(date);
-            const hasDuty = dutyDates.has(date);
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.strip}>
+          {sundays.map((date) => {
+            const state = stateOf(date);
+            const fill = state === "free" ? null : sundayColors[state];
+            const day = parseDate(date);
             return (
               <Pressable
                 key={date}
                 onPress={() => toggle(date)}
-                disabled={past}
                 accessibilityRole="button"
-                accessibilityState={{ selected: isAway, disabled: past }}
-                accessibilityLabel={`${formatDate(date)}${isAway ? ", away" : ""}${hasDuty ? ", you have a duty" : ""}`}
+                accessibilityState={{ selected: away.includes(date) }}
+                accessibilityLabel={`${formatDate(date)}, ${STATE_LABELS[state].toLowerCase()}`}
                 style={({ pressed }) => [
                   styles.sunday,
                   {
-                    backgroundColor: isAway ? palette.error : pressed ? palette.subtle : palette.surfaceAlt,
-                    borderColor: isAway ? palette.error : palette.border,
-                    opacity: past ? 0.4 : 1,
+                    backgroundColor: fill ?? (pressed ? palette.subtle : palette.surfaceAlt),
+                    borderColor: fill ?? palette.border,
+                    opacity: pressed && fill ? 0.8 : 1,
                   },
                 ]}
               >
-                <Text style={[styles.sundayDay, { color: isAway ? "#ffffff" : palette.mutedText }]}>SUN</Text>
-                <Text style={[styles.sundayDate, { color: isAway ? "#ffffff" : palette.strongText }]}>
-                  {parseDate(date).getDate()}
+                <Text style={[styles.sundayMonth, { color: fill ? "#ffffff" : palette.mutedText }]}>
+                  {MONTH_NAMES[day.getMonth()].slice(0, 3).toUpperCase()}
                 </Text>
-                <Text style={[styles.sundayState, { color: isAway ? "#ffffff" : palette.faintText }]}>
-                  {isAway ? "Away" : past ? "Past" : "Here"}
+                <Text style={[styles.sundayDate, { color: fill ? "#ffffff" : palette.strongText }]}>{day.getDate()}</Text>
+                <Text style={[styles.sundayState, { color: fill ? "#ffffff" : palette.faintText }]} numberOfLines={1}>
+                  {STATE_LABELS[state]}
                 </Text>
-                {hasDuty ? <View style={[styles.dutyDot, { backgroundColor: DUTY_GOLD }]} /> : null}
               </Pressable>
             );
           })}
-        </View>
+        </ScrollView>
 
         <View style={styles.legend}>
-          <Legend color={palette.error} label="Away" filled />
-          <Legend color={DUTY_GOLD} label="Your duty" />
+          <Legend color={sundayColors.away} label="Away" />
+          <Legend color={sundayColors.pending} label="Pending" />
+          <Legend color={sundayColors.duty} label="On duty" />
         </View>
       </Card>
 
@@ -201,39 +199,30 @@ export default function AvailabilityCalendarScreen() {
   );
 }
 
-function Legend({ color, label, filled }: { color: string; label: string; filled?: boolean }) {
+function Legend({ color, label }: { color: string; label: string }) {
   const palette = usePalette();
   return (
     <View style={styles.legendItem}>
-      <View
-        style={
-          filled
-            ? { width: 14, height: 14, borderRadius: 7, backgroundColor: color }
-            : { width: 8, height: 8, borderRadius: 4, backgroundColor: color, marginHorizontal: 3 }
-        }
-      />
+      <View style={{ width: 14, height: 14, borderRadius: 4, backgroundColor: color }} />
       <Text style={{ color: palette.mutedText, fontSize: 13 }}>{label}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  monthRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: spacing.xs },
-  monthTitle: { fontSize: 17, fontWeight: "700" },
-  sundays: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  strip: { gap: spacing.sm },
   sunday: {
-    width: "31%",
-    flexGrow: 1,
+    width: SUNDAY_SIZE,
+    height: SUNDAY_SIZE,
     alignItems: "center",
+    justifyContent: "center",
     borderWidth: 1,
-    borderRadius: radius.lg,
-    paddingVertical: spacing.md,
-    gap: 2,
+    borderRadius: radius.md,
+    gap: 1,
   },
-  sundayDay: { fontSize: 11, fontWeight: "700", letterSpacing: 0.8 },
-  sundayDate: { fontSize: 26, fontWeight: "800" },
-  sundayState: { fontSize: 12, fontWeight: "600" },
-  dutyDot: { position: "absolute", top: 8, right: 8, width: 8, height: 8, borderRadius: 4 },
+  sundayMonth: { fontSize: 11, fontWeight: "700", letterSpacing: 0.8 },
+  sundayDate: { fontSize: 24, fontWeight: "800" },
+  sundayState: { fontSize: 11, fontWeight: "600" },
   legend: { flexDirection: "row", gap: spacing.lg },
   legendItem: { flexDirection: "row", alignItems: "center", gap: 6 },
   awayRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm, padding: spacing.lg, borderRadius: radius.md },

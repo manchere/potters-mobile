@@ -109,6 +109,15 @@ export const statusColors: Record<string, string> = {
   lost: "#6b7280",
 };
 
+// A member's Sunday on the Time off strip: away (marked away, or time off
+// approved), a time-off request still pending, or on duty. The desktop
+// Schedule tab uses the same three colors.
+export const sundayColors = {
+  away: "#c0392b",
+  pending: "#dd6b20",
+  duty: "#1f8a4c",
+};
+
 // Request status colors: pending (gold), approved (green), denied (red).
 export const requestColors: Record<string, string> = {
   pending: "#b7791f",
