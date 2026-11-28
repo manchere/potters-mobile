@@ -13,16 +13,18 @@ import OptionPicker from "../ui/OptionPicker";
 
 type Props = NativeStackScreenProps<RootStackParamList, "DutyEdit">;
 
-// Admins only (Schedule > Add Duty, or tap a duty): pick the duty, who
-// serves and an optional backup, plus notes. An existing duty keeps its
-// duty type -- remove it and add another to change that.
+// Admins only (Schedule > Add Duty, or tap a duty): pick the duty and who
+// serves, plus notes. There's no Backup field here; an existing duty keeps
+// whatever backup it has (set on the month board). An existing duty keeps
+// its duty type -- remove it and add another to change that.
 export default function DutyEditScreen({ route, navigation }: Props) {
   const { date, duty } = route.params;
   const [dutyTypes, setDutyTypes] = useState<DutyType[] | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
   const [dutyTypeId, setDutyTypeId] = useState<number | null>(duty?.duty_type_id ?? null);
   const [memberId, setMemberId] = useState<number | null>(duty?.member_id ?? null);
-  const [backupId, setBackupId] = useState<number | null>(duty?.support_member_id ?? null);
+  // Not editable here -- passed back unchanged so saving doesn't clear it.
+  const backupId = duty?.support_member_id ?? null;
   const [notes, setNotes] = useState(duty?.notes ?? "");
   const [error, setError] = useState<string | null>(null);
   const [dutyError, setDutyError] = useState<string | null>(null);
@@ -47,13 +49,12 @@ export default function DutyEditScreen({ route, navigation }: Props) {
       setDutyError("Pick a duty.");
       return;
     }
-    if (memberId !== null && memberId === backupId) {
-      setError("The backup has to be someone else.");
-      return;
-    }
     setSaving(true);
     setError(null);
-    const input = { duty_type_id: dutyTypeId, service_date: date, member_id: memberId, support_member_id: backupId, notes: notes.trim() };
+    // Picking the backup as who serves leaves the duty without a backup,
+    // since the two must differ.
+    const support = backupId !== null && backupId === memberId ? null : backupId;
+    const input = { duty_type_id: dutyTypeId, service_date: date, member_id: memberId, support_member_id: support, notes: notes.trim() };
     try {
       if (duty) {
         await api.duties.update(duty.id, input);
@@ -120,14 +121,6 @@ export default function DutyEditScreen({ route, navigation }: Props) {
             options={memberOptions}
             value={memberId}
             onChange={setMemberId}
-          />
-          <OptionPicker
-            label="Backup (optional)"
-            placeholder="Pick a member"
-            noneLabel="No backup"
-            options={memberOptions.filter((option) => option.id !== memberId)}
-            value={backupId}
-            onChange={setBackupId}
           />
           <TextField label="Notes (optional)" placeholder="e.g. Bring the spare mic" value={notes} onChangeText={setNotes} multiline />
         </Card>
