@@ -179,9 +179,11 @@ export default function AiFillScreen({ navigation }: Props) {
                         <Text style={[styles.name, { color: palette.strongText }]} numberOfLines={1}>
                           {proposal.member_name}
                         </Text>
-                        <Text style={{ color: palette.mutedText, fontSize: 13 }} numberOfLines={1}>
-                          Backup: {proposal.support_member_name ?? "—"}
-                        </Text>
+                        {proposal.support_member_name ? (
+                          <Text style={{ color: palette.mutedText, fontSize: 13 }} numberOfLines={1}>
+                            {proposal.support_member_name}
+                          </Text>
+                        ) : null}
                       </View>
                     </View>
                   </View>

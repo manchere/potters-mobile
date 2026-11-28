@@ -458,11 +458,13 @@ function ScheduleRow({ duty, myId, onPress }: { duty: Duty; myId: number; onPres
             style={[styles.name, { color: duty.member_name ? palette.strongText : palette.accentText }]}
             numberOfLines={1}
           >
-            {duty.member_name ?? "Nobody assigned"}
+            {duty.member_name ?? ""}
           </Text>
-          <Text style={{ color: palette.mutedText, fontSize: 13 }} numberOfLines={1}>
-            Backup: {duty.support_member_name ?? "—"}
-          </Text>
+          {duty.support_member_name ? (
+            <Text style={{ color: palette.mutedText, fontSize: 13 }} numberOfLines={1}>
+              {duty.support_member_name}
+            </Text>
+          ) : null}
         </View>
         {onPress ? <Ionicons name="create-outline" size={20} color={palette.faintText} /> : null}
       </View>

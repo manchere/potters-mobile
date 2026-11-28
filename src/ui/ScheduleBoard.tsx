@@ -327,7 +327,7 @@ export default function ScheduleBoard({
           : undefined,
       })
     ) : (
-      <Text style={{ color: palette.accentText, fontWeight: "700", fontStyle: "italic", fontSize: 13 }}>Nobody assigned</Text>
+      <Text style={{ color: palette.accentText, fontWeight: "700", fontStyle: "italic", fontSize: 13 }}> </Text>
     );
     if (!canEdit) return content;
     return dropTarget({
@@ -344,7 +344,6 @@ export default function ScheduleBoard({
     if (!canEdit && !filled) return null;
     const content = (
       <View style={styles.backupLine}>
-        <Text style={[styles.caption, { color: palette.faintText }]}>BACKUP</Text>
         <View style={{ flex: 1, minWidth: 0 }}>
           {filled ? (
             chip(duty.support_member_name!, duty.support_member_color, {
@@ -368,7 +367,7 @@ export default function ScheduleBoard({
                 : undefined,
             })
           ) : (
-            <Text style={[styles.hint, { color: palette.faintText, textAlign: "left" }]}>drop one here</Text>
+            <Text style={[styles.hint, { color: palette.faintText, textAlign: "left" }]}>drop a backup here</Text>
           )}
         </View>
       </View>
@@ -631,7 +630,6 @@ const styles = StyleSheet.create({
   columnTitle: { fontSize: 13, fontWeight: "700", paddingVertical: 4 },
   dateCell: { width: DATE_WIDTH, borderRadius: radius.md, padding: 6, justifyContent: "center" },
   cell: { width: CELL_WIDTH, borderWidth: 1, borderRadius: radius.md, padding: 4, gap: 4, minHeight: 44 },
-  caption: { fontSize: 9, fontWeight: "700", letterSpacing: 0.5 },
   backupLine: { flexDirection: "row", alignItems: "center", gap: 4, paddingLeft: 4 },
   slot: { borderWidth: 1, borderRadius: radius.md },
   hint: { fontSize: 12, textAlign: "center" },

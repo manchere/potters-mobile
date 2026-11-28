@@ -215,12 +215,12 @@ export default function ReportsView() {
               style={[styles.serving, { color: row.member_name ? palette.softText : palette.accentText }]}
               numberOfLines={1}
             >
-              {row.member_name ?? "Nobody assigned"}
+              {row.member_name ?? ""}
             </Text>
             {availabilityNote(row) ? <Badge label={availabilityNote(row)!} color={palette.accentText} /> : null}
           </View>
           {row.support_member_name ? (
-            <Text style={{ color: palette.mutedText, fontSize: 13 }}>Backup: {row.support_member_name}</Text>
+            <Text style={{ color: palette.mutedText, fontSize: 13 }}>{row.support_member_name}</Text>
           ) : null}
           {row.notes ? <Text style={[styles.notes, { color: palette.mutedText }]}>{row.notes}</Text> : null}
         </View>
@@ -238,7 +238,7 @@ function shareReport(sections: { title: string; data: ReportRow[] }[]) {
   for (const section of sections) {
     lines.push(formatDate(section.title));
     for (const row of section.data) {
-      let line = `  ${row.duty_type_icon} ${row.duty_type_name}: ${row.member_name ?? "Nobody assigned"}`;
+      let line = `  ${row.duty_type_icon} ${row.duty_type_name}: ${row.member_name ?? ""}`;
       if (row.support_member_name) line += ` (backup: ${row.support_member_name})`;
       const note = availabilityNote(row);
       if (note) line += ` [${note}]`;

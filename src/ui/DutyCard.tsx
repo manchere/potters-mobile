@@ -64,7 +64,6 @@ function People({ duty }: { duty: Duty }) {
             <View style={[styles.nobody, { borderColor: palette.inputBorder }]} />
           )}
           <Text style={[styles.personText, { color: palette.softText }]} numberOfLines={1}>
-            <Text style={{ color: palette.faintText }}>{person.label}: </Text>
             {person.name ?? "—"}
           </Text>
         </View>
