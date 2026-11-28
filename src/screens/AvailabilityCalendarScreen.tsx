@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRoute, type RouteProp } from "@react-navigation/native";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { api } from "../api/client";
@@ -70,6 +70,9 @@ export default function AvailabilityCalendarScreen() {
   const away = data.marks.map((mark) => mark.date);
   const dutyDates = new Set(data.duties.map((duty) => duty.service_date));
 
+  // Which Sunday is leftmost in the strip, for the month heading.
+  const [firstSeen, setFirstSeen] = useState(0);
+
   // Every Sunday from the upcoming one, a year ahead, in one strip.
   const sundays: string[] = [];
   for (let date = upcomingSunday(now), i = 0; i < SUNDAYS_SHOWN; date = addDays(date, 7), i++) {
@@ -117,7 +120,20 @@ export default function AvailabilityCalendarScreen() {
       {error ? <Banner tone="error">{error}</Banner> : null}
 
       <Card style={{ gap: spacing.md }}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.strip}>
+        <Text style={[styles.monthTitle, { color: palette.strongText }]}>
+          {MONTH_NAMES[parseDate(sundays[firstSeen]).getMonth()]} {parseDate(sundays[firstSeen]).getFullYear()}
+        </Text>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.strip}
+          scrollEventThrottle={16}
+          // The heading follows the leftmost Sunday in view.
+          onScroll={(event) => {
+            const index = Math.round(event.nativeEvent.contentOffset.x / (SUNDAY_SIZE + spacing.sm));
+            setFirstSeen(Math.min(Math.max(index, 0), sundays.length - 1));
+          }}
+        >
           {sundays.map((date) => {
             const state = stateOf(date);
             const fill = state === "free" ? null : sundayColors[state];
@@ -210,6 +226,7 @@ function Legend({ color, label }: { color: string; label: string }) {
 }
 
 const styles = StyleSheet.create({
+  monthTitle: { fontSize: 17, fontWeight: "700" },
   strip: { gap: spacing.sm },
   sunday: {
     width: SUNDAY_SIZE,
