@@ -52,7 +52,10 @@ function People({ duty }: { duty: Duty }) {
   const palette = usePalette();
   const people: { label: string; name: string | null | undefined; color: string | null | undefined }[] = [
     { label: "Serving", name: duty.member_name, color: duty.member_color },
-    { label: "Backup", name: duty.support_member_name, color: duty.support_member_color },
+    // Only when there is one -- an empty backup row is just noise.
+    ...(duty.support_member_name
+      ? [{ label: "Backup", name: duty.support_member_name, color: duty.support_member_color }]
+      : []),
   ];
   return (
     <View style={styles.people}>
