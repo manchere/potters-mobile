@@ -57,18 +57,31 @@ export type BoardTarget =
 
 type Rect = { key: string; x: number; y: number; width: number; height: number };
 
+// Full layout: a wide date column and cells roomy enough for a name chip.
 const DATE_WIDTH = 96;
-const CELL_WIDTH = 156;
+const GAP = 6;
+// Below this a cell can't hold a full chip, so the board goes compact.
+const FULL_MIN_CELL = 130;
+// Compact layout (phones): a narrow date column, emoji headers, and each
+// person as their badge over their first name.
+const COMPACT_DATE_WIDTH = 46;
+const COMPACT_GAP = 4;
+// Narrower than this and the compact board scrolls sideways instead.
+const COMPACT_MIN_CELL = 46;
 
 const shortDate = (iso: string) =>
   new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
 const monthTitle = (iso: string) =>
   new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { month: "long", year: "numeric" });
 
 // Several Sundays as one grid, like a serving rota sheet (and the desktop
 // board, src/Views/ScheduleBoard): a row per Sunday under a heading for
 // each month, a column per duty type, and in each cell who serves with
-// their backup beneath. It scrolls sideways when the duties don't fit.
+// their backup beneath. The columns share the width there is, so the whole
+// board fits on a phone: when a full name chip won't fit in a cell it goes
+// compact (emoji column headers, a short date, each person as their badge
+// over their first name), and only scrolls sideways if even that won't fit.
 //
 // Read-only unless editable; then rows from editableFrom on take members,
 // from a tray above the grid. A member can be moved two ways:
@@ -116,6 +129,8 @@ export default function ScheduleBoard({
   const [dragging, setDragging] = useState<BoardPayload | null>(null);
   const [hoverKey, setHoverKey] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  // The board's own width, to share out between the columns.
+  const [boardWidth, setBoardWidth] = useState(0);
   const overlay = useRef(new Animated.ValueXY({ x: 0, y: 0 })).current;
 
   // Drop targets by key; measured when a drag starts (nothing scrolls during
@@ -261,6 +276,17 @@ export default function ScheduleBoard({
     }
   }
 
+  // Share the width between the columns: full cells if they're roomy
+  // enough, else compact ones, else compact at their narrowest (and scroll).
+  const fullCell = cols.length ? (boardWidth - DATE_WIDTH - cols.length * GAP) / cols.length : 0;
+  const compact = fullCell < FULL_MIN_CELL;
+  const dateWidth = compact ? COMPACT_DATE_WIDTH : DATE_WIDTH;
+  const gap = compact ? COMPACT_GAP : GAP;
+  const cellWidth = compact
+    ? Math.max(COMPACT_MIN_CELL, Math.floor((boardWidth - COMPACT_DATE_WIDTH - cols.length * COMPACT_GAP) / Math.max(cols.length, 1)))
+    : Math.floor(fullCell);
+  const overflows = compact && cellWidth * cols.length + COMPACT_DATE_WIDTH + cols.length * COMPACT_GAP > boardWidth;
+
   const counts = new Map<number, number>();
   for (const duty of duties) {
     for (const id of [duty.member_id, duty.support_member_id]) {
@@ -271,10 +297,42 @@ export default function ScheduleBoard({
   const chip = (
     name: string,
     color: string | null | undefined,
-    opts: { payload?: BoardPayload; tag?: string | null; detail?: string; onRemove?: () => void; you?: boolean; small?: boolean } = {},
+    opts: {
+      payload?: BoardPayload;
+      tag?: string | null;
+      detail?: string;
+      onRemove?: () => void;
+      you?: boolean;
+      small?: boolean;
+      compact?: boolean;
+    } = {},
   ) => {
     const isSelected = !!opts.payload && samePayload(selected, opts.payload);
-    const body = (
+    // Compact: the badge over the first name, centered. A tag (e.g. Marked
+    // away) turns the name orange; "you" rings the badge. Taking someone
+    // off is by dragging (or tapping) them onto Members.
+    const body = opts.compact ? (
+      <View
+        style={[
+          styles.compactChip,
+          isSelected && { borderColor: tint, backgroundColor: `${tint}18` },
+        ]}
+        accessibilityLabel={opts.tag ? `${name}, ${opts.tag}` : name}
+      >
+        <View style={[styles.compactBadgeRing, { borderColor: opts.you ? tint : "transparent" }]}>
+          <MemberBadge name={name} color={color} size={opts.small ? 18 : 24} />
+        </View>
+        <Text
+          style={[
+            opts.small ? styles.compactNameSmall : styles.compactName,
+            { color: opts.tag ? palette.accentText : opts.small ? palette.softText : palette.strongText },
+          ]}
+          numberOfLines={1}
+        >
+          {firstName(name)}
+        </Text>
+      </View>
+    ) : (
       <View
         style={[
           styles.chip,
@@ -315,10 +373,11 @@ export default function ScheduleBoard({
       chip(duty.member_name!, duty.member_color, {
         tag: duty.member_tag,
         you,
+        compact,
         payload: canEdit
           ? { memberId: duty.member_id!, name: duty.member_name!, color: duty.member_color, fromDutyId: duty.id, fromSlot: "serving" }
           : undefined,
-        onRemove: canEdit
+        onRemove: canEdit && !compact
           ? () =>
               onDrop?.(
                 { memberId: duty.member_id!, name: duty.member_name!, fromDutyId: duty.id, fromSlot: "serving" },
@@ -343,11 +402,12 @@ export default function ScheduleBoard({
     const filled = duty.support_member_id !== null && !!duty.support_member_name;
     if (!canEdit && !filled) return null;
     const content = (
-      <View style={styles.backupLine}>
+      <View style={[styles.backupLine, compact && { paddingLeft: 0 }]}>
         <View style={{ flex: 1, minWidth: 0 }}>
           {filled ? (
             chip(duty.support_member_name!, duty.support_member_color, {
               small: true,
+              compact,
               you: duty.support_member_id === highlightMemberId,
               payload: canEdit
                 ? {
@@ -358,7 +418,7 @@ export default function ScheduleBoard({
                     fromSlot: "backup",
                   }
                 : undefined,
-              onRemove: canEdit
+              onRemove: canEdit && !compact
                 ? () =>
                     onDrop?.(
                       { memberId: duty.support_member_id!, name: duty.support_member_name!, fromDutyId: duty.id, fromSlot: "backup" },
@@ -367,7 +427,12 @@ export default function ScheduleBoard({
                 : undefined,
             })
           ) : (
-            <Text style={[styles.hint, { color: palette.faintText, textAlign: "left" }]}>drop a backup here</Text>
+            <Text
+              style={[styles.hint, { color: palette.faintText }, compact ? styles.compactHint : { textAlign: "left" }]}
+              numberOfLines={1}
+            >
+              {compact ? "+ backup" : "drop a backup here"}
+            </Text>
           )}
         </View>
       </View>
@@ -400,13 +465,14 @@ export default function ScheduleBoard({
           </View>
         ))}
         {here.length === 0 ? (
-          <Text style={[styles.hint, { color: palette.faintText }]}>{canEdit ? "Drop here" : "—"}</Text>
+          <Text style={[styles.hint, { color: palette.faintText }]}>{canEdit ? (compact ? "+" : "Drop here") : "—"}</Text>
         ) : null}
       </>
     );
     const style = [
       styles.cell,
-      { backgroundColor: palette.surface, borderColor: highlighted ? tint : palette.border },
+      { width: cellWidth, backgroundColor: palette.surface, borderColor: highlighted ? tint : palette.border },
+      compact && styles.compactCell,
       here.length === 0 && { justifyContent: "center" as const },
     ];
     if (!canEdit) {
@@ -426,11 +492,13 @@ export default function ScheduleBoard({
     });
   };
 
-  // Rows, with a month heading each time the month changes.
+  // Rows, with a month heading each time the month changes -- only when
+  // the board spans more than one month (else the screen already says it).
   const rows: ReactNode[] = [];
+  const manyMonths = new Set(dates.map((date) => date.slice(0, 7))).size > 1;
   let month = "";
   for (const date of dates) {
-    if (date.slice(0, 7) !== month) {
+    if (manyMonths && date.slice(0, 7) !== month) {
       month = date.slice(0, 7);
       rows.push(
         <Text key={`month:${month}`} style={[styles.monthTitle, { color: palette.strongText }]}>
@@ -440,13 +508,25 @@ export default function ScheduleBoard({
     }
     const highlighted = date === highlightDate;
     rows.push(
-      <View key={date} style={styles.row}>
+      <View key={date} style={[styles.row, { gap }]}>
         <Pressable
           onPress={onDatePress ? () => onDatePress(date) : undefined}
           disabled={!onDatePress}
-          style={[styles.dateCell, highlighted && { backgroundColor: `${tint}22` }]}
+          accessibilityLabel={shortDate(date)}
+          style={[styles.dateCell, { width: dateWidth }, compact && styles.compactDateCell, highlighted && { backgroundColor: `${tint}22` }]}
         >
-          <Text style={{ color: highlighted ? tint : palette.text, fontWeight: "700", fontSize: 13 }}>{shortDate(date)}</Text>
+          {compact ? (
+            <>
+              <Text style={[styles.compactDay, { color: highlighted ? tint : palette.strongText }]}>
+                {new Date(`${date}T00:00:00`).getDate()}
+              </Text>
+              <Text style={[styles.compactMonth, { color: highlighted ? tint : palette.mutedText }]}>
+                {new Date(`${date}T00:00:00`).toLocaleDateString(undefined, { month: "short" })}
+              </Text>
+            </>
+          ) : (
+            <Text style={{ color: highlighted ? tint : palette.text, fontWeight: "700", fontSize: 13 }}>{shortDate(date)}</Text>
+          )}
         </Pressable>
         {cols.map((col) => cell(date, col))}
       </View>,
@@ -457,7 +537,14 @@ export default function ScheduleBoard({
   const trayMembers = members.filter((member) => !terms || member.name.toLowerCase().includes(terms));
 
   return (
-    <View ref={rootRef} style={{ gap: spacing.md }}>
+    <View
+      ref={rootRef}
+      style={{ gap: spacing.md }}
+      onLayout={(event) => {
+        const width = Math.floor(event.nativeEvent.layout.width);
+        setBoardWidth((current) => (current === width ? current : width));
+      }}
+    >
       {editable
         ? dropTarget({
             id: "tray",
@@ -488,12 +575,18 @@ export default function ScheduleBoard({
                 </View>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} scrollEnabled={!dragging} contentContainerStyle={{ gap: spacing.sm }}>
                   {trayMembers.map((member) => (
-                    <View key={member.id} style={{ width: 160 }}>
+                    <View key={member.id} style={{ width: compact ? 64 : 160 }}>
                       {chip(member.name, member.color, {
                         payload: { memberId: member.id, name: member.name, color: member.color, fromDutyId: null, fromSlot: null },
                         detail: counts.get(member.id) ? `${counts.get(member.id)} on this view` : "Not on yet",
                         you: member.id === highlightMemberId,
+                        compact,
                       })}
+                      {compact ? (
+                        <Text style={[styles.compactCount, { color: palette.faintText }]} numberOfLines={1}>
+                          {counts.get(member.id) ? `${counts.get(member.id)} on` : "—"}
+                        </Text>
+                      ) : null}
                     </View>
                   ))}
                   {trayMembers.length === 0 ? <Text style={{ color: palette.mutedText }}>No members match.</Text> : null}
@@ -517,16 +610,28 @@ export default function ScheduleBoard({
 
       {dates.length === 0 || cols.length === 0 ? (
         <Text style={{ color: palette.mutedText }}>No duties to show.</Text>
-      ) : (
-        <ScrollView horizontal scrollEnabled={!dragging} showsHorizontalScrollIndicator>
-          <View style={{ gap: 6 }}>
-            <View style={styles.row}>
-              <Text style={[styles.columnTitle, { width: DATE_WIDTH, color: palette.strongText }]}>Date (Sunday)</Text>
-              {cols.map((col) => (
-                <Text key={col.key} style={[styles.columnTitle, { width: CELL_WIDTH, color: palette.strongText }]} numberOfLines={1}>
-                  {col.icon} {col.name}
-                </Text>
-              ))}
+      ) : boardWidth === 0 ? null : (
+        // Scrolls sideways only when even the compact board can't fit.
+        <ScrollView horizontal scrollEnabled={!dragging && overflows} showsHorizontalScrollIndicator={overflows}>
+          <View style={{ gap }}>
+            <View style={[styles.row, { gap }]}>
+              <Text style={[styles.columnTitle, { width: dateWidth, color: palette.strongText }]} numberOfLines={1}>
+                {compact ? "" : "Date (Sunday)"}
+              </Text>
+              {cols.map((col) =>
+                compact ? (
+                  <View key={col.key} style={[styles.compactColumn, { width: cellWidth }]} accessibilityLabel={col.name}>
+                    <Text style={styles.compactColumnIcon}>{col.icon}</Text>
+                    <Text style={[styles.compactColumnName, { color: palette.mutedText }]} numberOfLines={1}>
+                      {col.name}
+                    </Text>
+                  </View>
+                ) : (
+                  <Text key={col.key} style={[styles.columnTitle, { width: cellWidth, color: palette.strongText }]} numberOfLines={1}>
+                    {col.icon} {col.name}
+                  </Text>
+                ),
+              )}
             </View>
             {rows}
           </View>
@@ -625,11 +730,24 @@ function DragHandle({
 
 const styles = StyleSheet.create({
   title: { fontSize: 15, fontWeight: "700" },
-  row: { flexDirection: "row", gap: 6, alignItems: "stretch" },
+  row: { flexDirection: "row", gap: GAP, alignItems: "stretch" },
   monthTitle: { fontSize: 20, fontWeight: "700", marginTop: spacing.md },
   columnTitle: { fontSize: 13, fontWeight: "700", paddingVertical: 4 },
   dateCell: { width: DATE_WIDTH, borderRadius: radius.md, padding: 6, justifyContent: "center" },
-  cell: { width: CELL_WIDTH, borderWidth: 1, borderRadius: radius.md, padding: 4, gap: 4, minHeight: 44 },
+  cell: { borderWidth: 1, borderRadius: radius.md, padding: 4, gap: 4, minHeight: 44 },
+  compactCell: { padding: 2, gap: 2, minHeight: 52, borderRadius: radius.sm },
+  compactDateCell: { padding: 2, alignItems: "center" },
+  compactDay: { fontSize: 17, fontWeight: "800" },
+  compactMonth: { fontSize: 10, fontWeight: "700", textTransform: "uppercase" },
+  compactColumn: { alignItems: "center", paddingVertical: 2 },
+  compactColumnIcon: { fontSize: 18 },
+  compactColumnName: { fontSize: 9, fontWeight: "700" },
+  compactChip: { alignItems: "center", borderWidth: 1, borderColor: "transparent", borderRadius: radius.sm, paddingVertical: 2 },
+  compactBadgeRing: { borderWidth: 2, borderRadius: 999, padding: 1 },
+  compactName: { fontSize: 10, fontWeight: "700", marginTop: 1, maxWidth: "100%" },
+  compactNameSmall: { fontSize: 9, fontWeight: "600", maxWidth: "100%" },
+  compactHint: { fontSize: 9, paddingVertical: 2 },
+  compactCount: { fontSize: 9, textAlign: "center" },
   backupLine: { flexDirection: "row", alignItems: "center", gap: 4, paddingLeft: 4 },
   slot: { borderWidth: 1, borderRadius: radius.md },
   hint: { fontSize: 12, textAlign: "center" },
