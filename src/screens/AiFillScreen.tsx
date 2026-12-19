@@ -5,14 +5,16 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { api } from "../api/client";
 import type { AiFillResult, DutyType } from "../api/types";
-import { formatDate } from "../format";
+import { addDays, formatDate, toIsoDate, upcomingSunday } from "../format";
 import type { RootStackParamList } from "../navigation";
 import { spacing, usePalette } from "../theme";
-import { Banner, Button, Card, DutyPill, MemberBadge, Screen, SectionTitle, Segmented, TextField } from "../ui";
+import { Banner, Button, Card, DutyPill, MemberBadge, Screen, SectionTitle, TextField } from "../ui";
 
 type Props = NativeStackScreenProps<RootStackParamList, "AiFill">;
 
-type Weeks = "2" | "4" | "8" | "12";
+// Same range as the desktop and the server (POST /api/schedule/ai-fill).
+const MIN_SUNDAYS = 1;
+const MAX_SUNDAYS = 12;
 
 // Admins only (Schedule > Fill with AI), like the desktop's: suggests who
 // serves on the empty duties of the next few Sundays, from who usually
@@ -22,7 +24,7 @@ type Weeks = "2" | "4" | "8" | "12";
 export default function AiFillScreen({ navigation }: Props) {
   const palette = usePalette();
   const tint = palette.dark ? palette.accentText : palette.primary;
-  const [weeks, setWeeks] = useState<Weeks>("4");
+  const [weeks, setWeeks] = useState(4);
   const [dutyTypes, setDutyTypes] = useState<DutyType[]>([]);
   const [skippedTypes, setSkippedTypes] = useState<Set<number>>(new Set());
   const [instructions, setInstructions] = useState("");
@@ -61,7 +63,7 @@ export default function AiFillScreen({ navigation }: Props) {
     setResult(null);
     setUnticked(new Set());
     try {
-      setResult(await api.schedule.aiFill({ sundays: Number(weeks), duty_type_ids: chosen, instructions: instructions.trim() }));
+      setResult(await api.schedule.aiFill({ sundays: weeks, duty_type_ids: chosen, instructions: instructions.trim() }));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't get suggestions.");
     } finally {
@@ -107,16 +109,29 @@ export default function AiFillScreen({ navigation }: Props) {
       </Text>
 
       <SectionTitle>Fill the next</SectionTitle>
-      <Segmented
-        options={[
-          { key: "2", label: "2 Sundays" },
-          { key: "4", label: "4" },
-          { key: "8", label: "8" },
-          { key: "12", label: "12" },
-        ]}
-        value={weeks}
-        onChange={setWeeks}
-      />
+      <Card style={styles.stepper}>
+        <StepButton
+          icon="remove"
+          label="One Sunday fewer"
+          disabled={weeks <= MIN_SUNDAYS}
+          onPress={() => setWeeks((n) => Math.max(MIN_SUNDAYS, n - 1))}
+        />
+        <View style={{ flex: 1, alignItems: "center" }}>
+          <Text style={[styles.stepperCount, { color: palette.strongText }]}>
+            {weeks} {weeks === 1 ? "Sunday" : "Sundays"}
+          </Text>
+          <Text style={{ color: palette.mutedText, fontSize: 13 }}>
+            {weeks === 1 ? "" : `${formatDate(toIsoDate(upcomingSunday()))} – `}
+            {formatDate(toIsoDate(addDays(upcomingSunday(), 7 * (weeks - 1))))}
+          </Text>
+        </View>
+        <StepButton
+          icon="add"
+          label="One Sunday more"
+          disabled={weeks >= MAX_SUNDAYS}
+          onPress={() => setWeeks((n) => Math.min(MAX_SUNDAYS, n + 1))}
+        />
+      </Card>
 
       <SectionTitle>Duties</SectionTitle>
       <View style={styles.chips}>
@@ -214,7 +229,41 @@ export default function AiFillScreen({ navigation }: Props) {
   );
 }
 
+// A round − / + button for the Sundays stepper.
+function StepButton({
+  icon,
+  label,
+  disabled,
+  onPress,
+}: {
+  icon: "add" | "remove";
+  label: string;
+  disabled: boolean;
+  onPress: () => void;
+}) {
+  const palette = usePalette();
+  const tint = palette.dark ? palette.accentText : palette.primary;
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      hitSlop={8}
+      style={({ pressed }) => [
+        styles.stepButton,
+        { borderColor: disabled ? palette.border : tint, opacity: disabled ? 0.4 : pressed ? 0.7 : 1 },
+      ]}
+    >
+      <Ionicons name={icon} size={22} color={disabled ? palette.faintText : tint} />
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
+  stepper: { flexDirection: "row", alignItems: "center", gap: spacing.md },
+  stepperCount: { fontSize: 20, fontWeight: "800" },
+  stepButton: { width: 44, height: 44, borderRadius: 22, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   row: { flexDirection: "row", alignItems: "center", gap: spacing.md },
   name: { fontSize: 15, fontWeight: "700" },
