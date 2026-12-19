@@ -113,7 +113,8 @@ export interface Member {
 }
 
 // The body for adding or changing a duty (Admins only). Changing keeps the
-// duty and its Sunday; only who serves, the backup and the notes change.
+// duty and its Sunday; only who serves and the notes change. (support_member_id
+// is no longer used: send null, or the duty's own to leave it as it was.)
 export interface DutyInput {
   duty_type_id: number;
   service_date: string;

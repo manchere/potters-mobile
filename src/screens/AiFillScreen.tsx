@@ -83,7 +83,7 @@ export default function AiFillScreen({ navigation }: Props) {
           duty_type_id: proposal.duty_type_id,
           service_date: proposal.service_date,
           member_id: proposal.member_id,
-          support_member_id: proposal.support_member_id,
+          support_member_id: null,
           notes: "",
         });
         added += 1;
@@ -194,11 +194,6 @@ export default function AiFillScreen({ navigation }: Props) {
                         <Text style={[styles.name, { color: palette.strongText }]} numberOfLines={1}>
                           {proposal.member_name}
                         </Text>
-                        {proposal.support_member_name ? (
-                          <Text style={{ color: palette.mutedText, fontSize: 13 }} numberOfLines={1}>
-                            {proposal.support_member_name}
-                          </Text>
-                        ) : null}
                       </View>
                     </View>
                   </View>

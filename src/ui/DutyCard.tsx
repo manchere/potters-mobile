@@ -6,8 +6,8 @@ import { formatDate, relativeSunday } from "../format";
 import { spacing, usePalette } from "../theme";
 import { Badge, Card, DutyPill, MemberBadge, RequestBadge } from "./index";
 
-// One of the member's duties: the duty tag, when, who serves and who backs
-// up side by side with their color badges (FR-7.4), and -- if the date
+// One of the member's duties: the duty tag, when, who serves with their
+// color badge (FR-7.4), and -- if the date
 // collides with a day they marked away (FR-4.2) -- a prompt to ask for
 // time off, or the status of the request they already sent.
 export default function DutyCard({ duty, onPress }: { duty: Duty; onPress?: () => void }) {
@@ -18,10 +18,7 @@ export default function DutyCard({ duty, onPress }: { duty: Duty; onPress?: () =
     <Card onPress={onPress} accent={conflict ? palette.accentText : undefined}>
       <View style={styles.top}>
         <DutyPill icon={duty.duty_type_icon} name={duty.duty_type_name} />
-        <Badge
-          label={duty.role === "backup" ? "Backup" : "Serving"}
-          color={duty.role === "backup" ? "#6b46c1" : palette.dark ? palette.accentText : palette.primary}
-        />
+        <Badge label="Serving" color={palette.dark ? palette.accentText : palette.primary} />
       </View>
       <View style={styles.dateRow}>
         <Ionicons name="calendar-outline" size={16} color={palette.mutedText} />
@@ -52,10 +49,6 @@ function People({ duty }: { duty: Duty }) {
   const palette = usePalette();
   const people: { label: string; name: string | null | undefined; color: string | null | undefined }[] = [
     { label: "Serving", name: duty.member_name, color: duty.member_color },
-    // Only when there is one -- an empty backup row is just noise.
-    ...(duty.support_member_name
-      ? [{ label: "Backup", name: duty.support_member_name, color: duty.support_member_color }]
-      : []),
   ];
   return (
     <View style={styles.people}>

@@ -67,7 +67,7 @@ export default function ReportsView() {
 
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const shown = rows.filter((row) => {
-    const text = `${row.duty_type_name} ${row.member_name ?? ""} ${row.support_member_name ?? ""}`.toLowerCase();
+    const text = `${row.duty_type_name} ${row.member_name ?? ""}`.toLowerCase();
     return terms.every((term) => text.includes(term));
   });
   // Rows come newest Sunday first; keep that order.
@@ -155,9 +155,6 @@ export default function ReportsView() {
       member_id: row.member_id,
       member_name: row.member_name,
       member_color: row.member_id !== null ? colors.get(row.member_id) : null,
-      support_member_id: row.support_member_id,
-      support_member_name: row.support_member_name,
-      support_member_color: row.support_member_id !== null ? colors.get(row.support_member_id) : null,
       notes: row.notes,
       member_tag: availabilityNote(row),
     });
@@ -219,9 +216,6 @@ export default function ReportsView() {
             </Text>
             {availabilityNote(row) ? <Badge label={availabilityNote(row)!} color={palette.accentText} /> : null}
           </View>
-          {row.support_member_name ? (
-            <Text style={{ color: palette.mutedText, fontSize: 13 }}>{row.support_member_name}</Text>
-          ) : null}
           {row.notes ? <Text style={[styles.notes, { color: palette.mutedText }]}>{row.notes}</Text> : null}
         </View>
       )}
@@ -239,7 +233,6 @@ function shareReport(sections: { title: string; data: ReportRow[] }[]) {
     lines.push(formatDate(section.title));
     for (const row of section.data) {
       let line = `  ${row.duty_type_icon} ${row.duty_type_name}: ${row.member_name ?? ""}`;
-      if (row.support_member_name) line += ` (backup: ${row.support_member_name})`;
       const note = availabilityNote(row);
       if (note) line += ` [${note}]`;
       if (row.notes) line += ` - ${row.notes}`;

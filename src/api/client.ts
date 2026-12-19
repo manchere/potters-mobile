@@ -125,9 +125,10 @@ export const api = {
     me: () => request<User>("/api/auth/me"),
   },
   duties: {
-    // Upcoming duties for the logged-in Member (as primary or
-    // support), each flagged with conflicts_with_calendar per FR-4.2.
-    listMine: () => request<Duty[]>("/api/duties/me"),
+    // Upcoming duties the logged-in Member serves on, each flagged with
+    // conflicts_with_calendar per FR-4.2. Backups are no longer used, so a
+    // duty they're only the backup on (left over from before) isn't theirs.
+    listMine: () => request<Duty[]>("/api/duties/me").then((duties) => duties.filter((duty) => duty.role !== "backup")),
     // Admins only (the server refuses anyone else, and any past Sunday).
     create: (duty: DutyInput) => request<Duty>("/api/duties", { method: "POST", body: JSON.stringify(duty) }),
     update: (id: number, duty: DutyInput) =>

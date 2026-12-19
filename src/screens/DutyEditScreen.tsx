@@ -14,8 +14,8 @@ import OptionPicker from "../ui/OptionPicker";
 type Props = NativeStackScreenProps<RootStackParamList, "DutyEdit">;
 
 // Admins only (Schedule > Add Duty, or tap a duty): pick the duty and who
-// serves, plus notes. There's no Backup field here; an existing duty keeps
-// whatever backup it has (set on the month board). An existing duty keeps
+// serves, plus notes. Backups are no longer used; a duty that still has one
+// from before keeps it as it is. An existing duty keeps
 // its duty type -- remove it and add another to change that.
 export default function DutyEditScreen({ route, navigation }: Props) {
   const { date, duty } = route.params;

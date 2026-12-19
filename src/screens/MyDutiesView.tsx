@@ -12,7 +12,7 @@ import { LIVE } from "../api/live";
 
 // Schedule › My duties.
 //
-// FR5 / FR-2.1: every upcoming duty the member is on (serving or backup),
+// FR5 / FR-2.1: every upcoming duty the member serves on,
 // grouped by Sunday, soonest first. FR-4.2/4.3: a duty on a day they marked
 // away is flagged, and tapping a duty without a request opens the
 // time-off request form.

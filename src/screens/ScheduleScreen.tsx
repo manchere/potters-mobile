@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect, useRoute, type RouteProp } from "@react-navigation/native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { api } from "../api/client";
 import type { Duty, DutyInput, DutyType, Member, ScheduleDay } from "../api/types";
@@ -12,7 +12,7 @@ import { useAppNavigation, type ScheduleView, type TabParamList } from "../navig
 import { spacing, usePalette } from "../theme";
 import { Badge, Banner, Button, Card, DutyPill, EmptyState, MemberBadge, Screen, Segmented, type IconName } from "../ui";
 import { confirmAction } from "../ui/confirm";
-import ScheduleBoard, { type BoardPayload, type BoardSlot, type BoardTarget } from "../ui/ScheduleBoard";
+import ScheduleBoard, { type BoardPayload, type BoardTarget } from "../ui/ScheduleBoard";
 import MyDutiesView from "./MyDutiesView";
 import ReportsView from "./ReportsView";
 import { LIVE, onLiveChange, touchesAny } from "../api/live";
@@ -56,16 +56,18 @@ export default function ScheduleScreen() {
 // Schedule › Sunday: everyone serving on one Sunday, like the desktop
 // Schedule tab: step a
 // week at a time with the arrows. Admins can add a duty, or tap one to
-// change who serves, the backup and the notes -- on upcoming Sundays only;
-// past ones are read-only for everyone. "Fill with AI" (AiFillScreen)
-// suggests people for the coming Sundays' empty duties.
+// change who serves and the notes -- on upcoming Sundays only; past ones
+// are read-only for everyone. "Fill with AI" (AiFillScreen) suggests
+// people for the coming Sundays' empty duties.
 //
-// List / Month switches between a row per duty and the month grid
-// (ui/ScheduleBoard), laid out like a rota sheet: a row per Sunday, a
-// column per duty. An Admin fills several Sundays at once by dragging
-// members from the tray into cells, between cells and slots (swapping with
-// whoever is there) and back to the tray to take them off. Tapping a date
-// picks that Sunday; "Delete Schedule" clears the Sunday picked.
+// List / Month switches between a row per duty and the month board
+// (ui/ScheduleBoard): a row per Sunday, a column per duty, people as
+// cards. An Admin fills several Sundays at once by dragging people from
+// the tray into cells, onto someone (swapping) and back to the tray to
+// take them off. Those moves are a draft: they change only what's on
+// screen until "Save changes" sends them all to the server at once
+// ("Discard" drops them). Tapping a date picks that Sunday; "Delete
+// Schedule" clears the Sunday picked.
 function SundayView() {
   const navigation = useAppNavigation();
   const palette = usePalette();
@@ -106,6 +108,7 @@ function SundayView() {
   const [dragActive, setDragActive] = useState(false);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   // The month the grid shows ("YYYY-MM"): the picked Sunday's, or wherever
   // the month arrows went.
@@ -132,7 +135,38 @@ function SundayView() {
       });
     }, [loadMonth]),
   );
-  const stepMonth = (months: number) => {
+  // The month board's unsaved moves (see Draft). Kept outside the screen
+  // too, so switching to My duties or History and back doesn't lose them.
+  const [draft, setDraftState] = useState<Draft | null>(() => (savedDraft?.month === month ? savedDraft : null));
+  const setDraft = (next: Draft | null) => {
+    savedDraft = next;
+    setDraftState(next);
+  };
+  const ops = useMemo(() => (draft ? draftOps(draft) : []), [draft]);
+  const dirty = ops.length > 0;
+  const changedDutyIds = useMemo(
+    () => new Set(ops.filter((op) => op.kind !== "remove").map((op) => (op.kind === "create" ? op.tempId : op.id))),
+    [ops],
+  );
+  // What the board shows: the draft while there is one, else the server's.
+  const shownDuties = draft?.duties ?? monthDays?.flatMap((d) => d.duties) ?? [];
+
+  // Leaving the web page with unsaved moves asks first.
+  useEffect(() => {
+    if (Platform.OS !== "web" || !dirty || typeof window === "undefined") return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  const stepMonth = async (months: number) => {
+    if (dirty && !(await confirmAction("Discard your changes?", "The moves you haven't saved on this month will be lost.", "Discard"))) {
+      return;
+    }
+    setDraft(null);
     const first = new Date(`${month}-01T00:00:00`);
     first.setMonth(first.getMonth() + months);
     setMonth(toIsoDate(first).slice(0, 7));
@@ -164,105 +198,142 @@ function SundayView() {
     }
   };
 
-  // What a drop on the grid means -- the same rules as the desktop board.
+  // What a drop on the board means -- the same rules as the desktop board.
+  // It changes only the draft; nothing is sent until "Save changes".
   const applyDrop = (payload: BoardPayload, target: BoardTarget) => {
     if (!access.can_manage_schedule || busy) return;
-    const duties = monthDays?.flatMap((d) => d.duties) ?? [];
-    const nameOf = (id: number | null) => members.find((member) => member.id === id)?.name ?? payload.name;
+    const base = draft ?? startDraft(shownDuties);
+    const duties = base.duties.map((duty) => ({ ...duty }));
+    const touched = new Set(base.touched);
+    const member = members.find((m) => m.id === payload.memberId);
+    const person = { member_id: payload.memberId, member_name: member?.name ?? payload.name, member_color: member?.color ?? payload.color ?? null };
     const source = payload.fromDutyId !== null ? duties.find((duty) => duty.id === payload.fromDutyId) : undefined;
-    const fromSlot = payload.fromSlot;
+    const typeName = (id: number) => dutyTypes.find((t) => t.id === id)?.name ?? "that duty";
+    // Someone already on that duty that Sunday (other than the duties given).
+    const alreadyOn = (memberId: number, typeId: number, date: string, except: number[]) =>
+      duties.some((d) => d.member_id === memberId && d.duty_type_id === typeId && d.service_date === date && !except.includes(d.id));
+    const remove = (id: number) => {
+      const index = duties.findIndex((d) => d.id === id);
+      if (index >= 0) duties.splice(index, 1);
+      touched.add(id);
+    };
+    const commit = () => {
+      setActionError(null);
+      setNotice(null);
+      setDraft({ ...base, duties, touched: [...touched] });
+    };
 
     if (target.kind === "tray") {
-      // Off the slot: a backup just goes; a serving member's backup steps
-      // up, or the duty goes if there's none.
-      if (!source || !fromSlot) return;
-      if (fromSlot === "backup") {
-        change(() => api.duties.update(source.id, { ...toInput(source), support_member_id: null }));
-      } else if (source.support_member_id !== null) {
-        change(() =>
-          api.duties.update(source.id, { ...toInput(source), member_id: source.support_member_id, support_member_id: null }),
-        );
-      } else {
-        change(() => api.duties.remove(source.id));
-      }
+      // Off the board: the duty goes.
+      if (!source) return;
+      remove(source.id);
+      commit();
       return;
     }
 
     if (target.kind === "cell") {
       if (target.date < today) return;
-      const onThatDay = duties.filter((duty) => duty.service_date === target.date);
-      if (onThatDay.some((duty) => duty.duty_type_id === target.dutyTypeId && duty.member_id === payload.memberId)) {
-        const type = dutyTypes.find((t) => t.id === target.dutyTypeId);
-        setActionError(`${payload.name} already has ${type?.name ?? "that duty"} on ${formatDate(target.date)}.`);
+      if (alreadyOn(payload.memberId, target.dutyTypeId, target.date, source ? [source.id] : [])) {
+        setActionError(`${payload.name} already has ${typeName(target.dutyTypeId)} on ${formatDate(target.date)}.`);
         return;
       }
-      change(async () => {
-        if (source && fromSlot === "serving") {
-          // The whole duty moves (to this duty and Sunday), backup and
-          // notes with it.
-          await api.duties.update(source.id, { ...toInput(source), duty_type_id: target.dutyTypeId, service_date: target.date });
-          return;
-        }
-        // Fill a duty of this type with nobody serving, if there is one.
-        const unfilled = onThatDay.find(
-          (duty) =>
-            duty.duty_type_id === target.dutyTypeId && duty.member_id === null && duty.support_member_id !== payload.memberId,
-        );
+      const type = dutyTypes.find((t) => t.id === target.dutyTypeId);
+      if (source) {
+        // The duty moves to this duty and Sunday, notes with it.
+        Object.assign(source, {
+          duty_type_id: target.dutyTypeId,
+          duty_type_name: type?.name ?? source.duty_type_name,
+          duty_type_icon: type?.icon ?? source.duty_type_icon,
+          service_date: target.date,
+        });
+        touched.add(source.id);
+      } else {
+        // Fill a duty of this type with nobody on it, if there is one.
+        const unfilled = duties.find((d) => d.duty_type_id === target.dutyTypeId && d.service_date === target.date && d.member_id === null);
         if (unfilled) {
-          await api.duties.update(unfilled.id, { ...toInput(unfilled), member_id: payload.memberId });
+          Object.assign(unfilled, person);
+          touched.add(unfilled.id);
         } else {
-          await api.duties.create({
+          const tempId = nextTempId--;
+          duties.push({
+            id: tempId,
             duty_type_id: target.dutyTypeId,
+            duty_type_name: type?.name ?? "",
+            duty_type_icon: type?.icon ?? "",
             service_date: target.date,
-            member_id: payload.memberId,
             support_member_id: null,
             notes: "",
+            ...person,
           });
+          touched.add(tempId);
         }
-        if (source && fromSlot === "backup") {
-          await api.duties.update(source.id, { ...toInput(source), support_member_id: null });
-        }
-      });
+      }
+      commit();
       return;
     }
 
+    // Onto someone's card (or an empty one): they swap places -- whoever
+    // was there takes the place the person came from.
     const targetDuty = duties.find((duty) => duty.id === target.dutyId);
     if (!targetDuty) return;
-    // Within one duty: serving and backup trade places.
-    if (source && source.id === targetDuty.id) {
-      change(() =>
-        api.duties.update(source.id, {
-          ...toInput(source),
-          member_id: source.support_member_id,
-          support_member_id: source.member_id,
-        }),
-      );
+    const except = [targetDuty.id, ...(source ? [source.id] : [])];
+    if (alreadyOn(payload.memberId, targetDuty.duty_type_id, targetDuty.service_date, except)) {
+      setActionError(`${payload.name} already has ${typeName(targetDuty.duty_type_id)} on ${formatDate(targetDuty.service_date)}.`);
       return;
     }
-    // Whoever was in the slot swaps into the one the member came from (or,
-    // from the tray, just steps aside).
-    const displaced = slotMember(targetDuty, target.slot);
-    const updatedTarget = withSlot(toInput(targetDuty), target.slot, payload.memberId);
-    if (isOwnBackup(updatedTarget)) {
-      setActionError(`${payload.name} can't be their own backup.`);
+    const displaced = targetDuty.member_id;
+    if (source && displaced !== null && alreadyOn(displaced, source.duty_type_id, source.service_date, except)) {
+      setActionError(`${targetDuty.member_name} already has ${typeName(source.duty_type_id)} on ${formatDate(source.service_date)}.`);
       return;
     }
-    const updatedSource = source && fromSlot ? withSlot(toInput(source), fromSlot, displaced) : null;
-    if (updatedSource && isOwnBackup(updatedSource)) {
-      setActionError(`${nameOf(displaced)} can't be their own backup.`);
-      return;
-    }
-    change(async () => {
-      await api.duties.update(targetDuty.id, updatedTarget);
-      if (source && updatedSource) {
-        // A duty left with nobody at all on it goes.
-        if (updatedSource.member_id === null && updatedSource.support_member_id === null) {
-          await api.duties.remove(source.id);
-        } else {
-          await api.duties.update(source.id, updatedSource);
-        }
+    const displacedPerson = { member_id: targetDuty.member_id, member_name: targetDuty.member_name, member_color: targetDuty.member_color };
+    Object.assign(targetDuty, person);
+    touched.add(targetDuty.id);
+    if (source) {
+      if (displaced === null) {
+        remove(source.id); // left with nobody on it
+      } else {
+        Object.assign(source, displacedPerson);
+        touched.add(source.id);
       }
-    });
+    }
+    commit();
+  };
+
+  // Sends every unsaved move to the server at once, then reloads.
+  const saveDraft = async () => {
+    if (!draft || ops.length === 0) return;
+    setBusy(true);
+    setActionError(null);
+    setNotice(null);
+    const results = await Promise.allSettled(
+      ops.map((op) =>
+        op.kind === "create"
+          ? api.duties.create(op.input)
+          : op.kind === "update"
+            ? api.duties.update(op.id, op.input)
+            : api.duties.remove(op.id),
+      ),
+    );
+    const failed = results.filter((r): r is PromiseRejectedResult => r.status === "rejected");
+    setDraft(null);
+    setBusy(false);
+    refresh();
+    await loadMonth();
+    if (failed.length > 0) {
+      const reason = failed[0].reason instanceof Error ? failed[0].reason.message : "Something went wrong.";
+      setActionError(
+        `${failed.length} of ${ops.length} changes couldn't be saved (${reason}). The board shows what was saved -- redo the rest.`,
+      );
+    } else {
+      setNotice(`${ops.length} ${ops.length === 1 ? "change" : "changes"} saved.`);
+    }
+  };
+
+  const discardDraft = async () => {
+    if (!(await confirmAction("Discard your changes?", "The moves you haven't saved will be undone.", "Discard"))) return;
+    setDraft(null);
+    setActionError(null);
   };
 
   const deleteSchedule = async () => {
@@ -279,6 +350,7 @@ function SundayView() {
   const monthName = new Date(`${month}-01T00:00:00`).toLocaleDateString(undefined, { month: "long", year: "numeric" });
 
   return (
+    <View style={{ flex: 1 }}>
     <Screen
       refreshing={refreshing}
       onRefresh={() => {
@@ -333,6 +405,12 @@ function SundayView() {
 
       {error ? <Banner tone="error">{error}</Banner> : null}
       {actionError ? <Banner tone="error">{actionError}</Banner> : null}
+      {notice ? <Banner tone="success">{notice}</Banner> : null}
+      {dirty && layout === "list" ? (
+        <Banner tone="info" icon="create-outline">
+          You have unsaved changes on the Month board.
+        </Banner>
+      ) : null}
       {layout === "list" && day && !day.editable && access.can_manage_schedule ? (
         <Banner tone="info" icon="lock-closed">This Sunday has passed, so its schedule can't be changed.</Banner>
       ) : null}
@@ -351,7 +429,8 @@ function SundayView() {
         monthDays ? (
           <ScheduleBoard
             dates={monthSundays}
-            duties={monthDays.flatMap((d) => d.duties)}
+            duties={shownDuties}
+            changedDutyIds={changedDutyIds}
             columns={dutyTypes}
             members={members}
             editable={access.can_manage_schedule && dutyTypes.length > 0}
@@ -366,14 +445,13 @@ function SundayView() {
           <Text style={{ color: palette.mutedText, textAlign: "center" }}>Loading…</Text>
         )
       ) : null}
-      {busy ? <Text style={{ color: palette.mutedText, textAlign: "center" }}>Saving…</Text> : null}
       {canEdit && day && day.duties.length > 0 ? (
         <Button
           title={layout === "month" ? `Delete Schedule for ${formatDate(date)}` : "Delete Schedule"}
           icon="trash-outline"
           variant="danger"
           onPress={deleteSchedule}
-          disabled={busy}
+          disabled={busy || dirty}
         />
       ) : null}
 
@@ -397,7 +475,24 @@ function SundayView() {
       {layout === "list" && !day && loading ? (
         <Text style={{ color: palette.mutedText, textAlign: "center" }}>Loading…</Text>
       ) : null}
+      {/* Room for the save bar, so it never covers the last row. */}
+      {dirty ? <View style={{ height: 76 }} /> : null}
     </Screen>
+    {dirty ? (
+      <View style={[styles.saveBar, { backgroundColor: palette.surface, borderColor: palette.border }]}>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.saveTitle, { color: palette.strongText }]} numberOfLines={1}>
+            {ops.length} unsaved
+          </Text>
+          <Text style={{ color: palette.mutedText, fontSize: 12 }} numberOfLines={1}>
+            Not saved yet
+          </Text>
+        </View>
+        <Button title="Discard" variant="ghost" onPress={discardDraft} disabled={busy} />
+        <Button title={busy ? "Saving…" : "Save changes"} icon="checkmark" onPress={saveDraft} loading={busy} />
+      </View>
+    ) : null}
+    </View>
   );
 }
 
@@ -416,31 +511,63 @@ function sundaysIn(month: string): string[] {
   return sundays;
 }
 
+// The month board's unsaved moves: the duties as they now look (new ones
+// with negative ids), the duties as they were when the draft began, and
+// which ones were touched. Only touched duties are saved, so changes others
+// make meanwhile to the rest aren't overwritten.
+type Draft = { month: string; duties: Duty[]; base: Duty[]; touched: number[] };
+type DraftOp =
+  | { kind: "create"; tempId: number; input: DutyInput }
+  | { kind: "update"; id: number; input: DutyInput }
+  | { kind: "remove"; id: number };
+
+// Kept while the app is open (see SundayView), and the next new duty's id.
+let savedDraft: Draft | null = null;
+let nextTempId = -1;
+
+function startDraft(duties: Duty[]): Draft {
+  return {
+    month: duties[0]?.service_date.slice(0, 7) ?? "",
+    duties: duties.map((duty) => ({ ...duty })),
+    base: duties.map((duty) => ({ ...duty })),
+    touched: [],
+  };
+}
+
+// What saving the draft sends: one call per touched duty that differs.
+function draftOps(draft: Draft): DraftOp[] {
+  const before = new Map(draft.base.map((duty) => [duty.id, duty]));
+  const after = new Map(draft.duties.map((duty) => [duty.id, duty]));
+  const ops: DraftOp[] = [];
+  for (const id of new Set(draft.touched)) {
+    const was = before.get(id);
+    const now = after.get(id);
+    if (was && !now) {
+      ops.push({ kind: "remove", id });
+    } else if (!was && now) {
+      ops.push({ kind: "create", tempId: id, input: toInput(now) });
+    } else if (was && now && (was.member_id !== now.member_id || was.duty_type_id !== now.duty_type_id || was.service_date !== now.service_date)) {
+      ops.push({ kind: "update", id, input: toInput(now) });
+    }
+  }
+  return ops;
+}
+
 function toInput(duty: Duty): DutyInput {
   return {
     duty_type_id: duty.duty_type_id,
     service_date: duty.service_date,
     member_id: duty.member_id,
-    support_member_id: duty.support_member_id,
+    // Backups are no longer used; one left over from before is kept as is,
+    // unless it's now the person serving (the server refuses that).
+    support_member_id: duty.support_member_id === duty.member_id ? null : duty.support_member_id,
     notes: duty.notes,
   };
 }
 
-function slotMember(duty: Duty, slot: BoardSlot): number | null {
-  return slot === "backup" ? duty.support_member_id : duty.member_id;
-}
-
-function withSlot(input: DutyInput, slot: BoardSlot, memberId: number | null): DutyInput {
-  return slot === "backup" ? { ...input, support_member_id: memberId } : { ...input, member_id: memberId };
-}
-
-function isOwnBackup(input: DutyInput): boolean {
-  return input.member_id !== null && input.member_id === input.support_member_id;
-}
-
 function ScheduleRow({ duty, myId, onPress }: { duty: Duty; myId: number; onPress?: () => void }) {
   const palette = usePalette();
-  const mine = duty.member_id === myId || duty.support_member_id === myId;
+  const mine = duty.member_id === myId;
   return (
     <Card onPress={onPress} accent={mine ? (palette.dark ? palette.accentText : palette.primary) : undefined}>
       <View style={styles.top}>
@@ -460,11 +587,6 @@ function ScheduleRow({ duty, myId, onPress }: { duty: Duty; myId: number; onPres
           >
             {duty.member_name ?? ""}
           </Text>
-          {duty.support_member_name ? (
-            <Text style={{ color: palette.mutedText, fontSize: 13 }} numberOfLines={1}>
-              {duty.support_member_name}
-            </Text>
-          ) : null}
         </View>
         {onPress ? <Ionicons name="create-outline" size={20} color={palette.faintText} /> : null}
       </View>
@@ -482,4 +604,23 @@ const styles = StyleSheet.create({
   nobody: { width: 36, height: 36, borderRadius: 18, borderWidth: 1.5, borderStyle: "dashed" },
   name: { fontSize: 16, fontWeight: "700" },
   notes: { fontSize: 13, fontStyle: "italic" },
+  saveBar: {
+    position: "absolute",
+    left: spacing.md,
+    right: spacing.md,
+    bottom: spacing.md,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    borderWidth: 1,
+    borderRadius: 14,
+    padding: spacing.sm,
+    paddingLeft: spacing.md,
+    shadowColor: "#000",
+    shadowOpacity: 0.15,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 6,
+  },
+  saveTitle: { fontSize: 15, fontWeight: "700" },
 });
