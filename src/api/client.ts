@@ -18,6 +18,9 @@ import type {
   ReportRow,
   ScheduleDay,
   Song,
+  SundayRecord,
+  SundayRecordDay,
+  SundayRecordInput,
   Tag,
   User,
   VisionSuggestion,
@@ -151,6 +154,14 @@ export const api = {
   },
   access: {
     mine: () => request<Access>("/api/access/me"),
+  },
+  sundayRecords: {
+    // Latest Sunday first; the server defaults to the last 12 weeks.
+    list: (from?: string, to?: string) =>
+      request<SundayRecord[]>(`/api/sunday-records${from && to ? `?from=${from}&to=${to}` : ""}`),
+    forDate: (date: string) => request<SundayRecordDay>(`/api/sunday-records/${date}`),
+    save: (date: string, input: SundayRecordInput) =>
+      request<SundayRecord>(`/api/sunday-records/${date}`, { method: "PUT", body: JSON.stringify(input) }),
   },
   reports: {
     // Newest Sunday first.

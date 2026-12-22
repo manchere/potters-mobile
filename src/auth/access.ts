@@ -14,6 +14,7 @@ export function defaultAccess(isAdmin: boolean): Access {
   return {
     is_admin: isAdmin,
     can_manage_schedule: isAdmin,
+    can_record_sundays: isAdmin,
     sections: everySection((section) =>
       isAdmin
         ? { view: true, create: true, update: true, delete: true }

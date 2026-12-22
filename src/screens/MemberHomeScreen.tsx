@@ -147,6 +147,19 @@ export default function MemberHomeScreen() {
           </Pressable>
         ))}
 
+        {access.can_record_sundays ? (
+          <Card onPress={() => navigation.navigate("SundayCount")} accent={palette.dark ? palette.accentText : palette.primary}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
+              <Ionicons name="people-circle-outline" size={34} color={palette.dark ? palette.accentText : palette.primary} />
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: palette.strongText, fontSize: 16, fontWeight: "700" }}>Sunday count</Text>
+                <Text style={{ color: palette.mutedText, fontSize: 13 }}>Count attendance and enter the offering</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={20} color={palette.faintText} />
+            </View>
+          </Card>
+        ) : null}
+
         <SectionTitle>Your next duty</SectionTitle>
         {next ? (
           <DutyCard duty={next} onPress={next.non_availability_request ? undefined : () => openRequestForm(next)} />

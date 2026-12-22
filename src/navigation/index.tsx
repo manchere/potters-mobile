@@ -20,6 +20,7 @@ import NonAvailabilityRequestScreen from "../screens/NonAvailabilityRequestScree
 import ProfileScreen from "../screens/ProfileScreen";
 import RegisterScreen from "../screens/RegisterScreen";
 import ScheduleScreen from "../screens/ScheduleScreen";
+import SundayCountScreen from "../screens/SundayCountScreen";
 import SongDetailScreen from "../screens/SongDetailScreen";
 import SongEditScreen from "../screens/SongEditScreen";
 import SongsScreen from "../screens/SongsScreen";
@@ -47,6 +48,7 @@ export type RootStackParamList = {
   DutyEdit: { date: string; duty?: Duty };
   // Admins only: AI suggestions for the coming Sundays' empty duties.
   AiFill: undefined;
+  SundayCount: { date?: string } | undefined;
   Songs: undefined;
   SongDetail: { song: Song };
   // No song means adding one.
@@ -157,6 +159,7 @@ export default function RootNavigator() {
             <Stack.Screen name="Tabs" component={Tabs} options={{ headerShown: false }} />
             <Stack.Screen name="DutyEdit" component={DutyEditScreen} options={{ title: "Duty", presentation: "modal" }} />
             <Stack.Screen name="AiFill" component={AiFillScreen} options={{ title: "Fill with AI", presentation: "modal" }} />
+            <Stack.Screen name="SundayCount" component={SundayCountScreen} options={{ title: "Sunday Count" }} />
             <Stack.Screen name="Songs" component={SongsScreen} options={{ title: "Songs" }} />
             <Stack.Screen name="SongDetail" component={SongDetailScreen} options={{ title: "Song" }} />
             <Stack.Screen name="SongEdit" component={SongEditScreen} options={{ title: "Song" }} />

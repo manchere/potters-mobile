@@ -81,3 +81,42 @@ export function sundaysInMonth(year: number, month: number): string[] {
 export function monthsAgo(months: number, today = new Date()): string {
   return toIsoDate(new Date(today.getFullYear(), today.getMonth() - months, today.getDate()));
 }
+
+// Today if it's Sunday, else the Sunday just gone -- the one an usher
+// records.
+export function latestSunday(today = new Date()): Date {
+  const date = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  date.setDate(date.getDate() - date.getDay());
+  return date;
+}
+
+// Euro cents as "€1,250.50" (null: "—").
+export function formatEuros(cents: number | null | undefined): string {
+  if (cents === null || cents === undefined) return "—";
+  const whole = Math.floor(cents / 100)
+    .toString()
+    .replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return `€${whole}.${String(cents % 100).padStart(2, "0")}`;
+}
+
+// Euro cents as typed into a field: "1250.5" (empty for null).
+export function eurosForInput(cents: number | null | undefined): string {
+  if (cents === null || cents === undefined) return "";
+  return cents % 100 === 0 ? String(cents / 100) : (cents / 100).toFixed(2);
+}
+
+// What someone typed as an amount -> cents. Takes "1250", "1 250,50",
+// "1,250.50" or "€12.5": the last "." or "," followed by one or two digits
+// is the decimal point; other spaces and separators are ignored. Empty is
+// null; anything else unreadable is NaN.
+export function parseEuros(text: string): number | null {
+  const cleaned = text.replace(/[€\s\u00a0\u202f]/g, "");
+  if (cleaned === "") return null;
+  const match = cleaned.match(/^([\d.,]*?)(?:[.,](\d{1,2}))?$/);
+  if (!match) return NaN;
+  const whole = match[1].replace(/[.,]/g, "");
+  if (whole === "" && !match[2]) return NaN;
+  if (!/^\d*$/.test(whole)) return NaN;
+  const fraction = (match[2] ?? "").padEnd(2, "0");
+  return Number(whole || "0") * 100 + Number(fraction || "0");
+}

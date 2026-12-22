@@ -191,5 +191,28 @@ export interface Access {
   is_admin: boolean;
   // The schedule has no access rule of its own: only Admins change it.
   can_manage_schedule: boolean;
+  // Ushering team members and Admins record Sunday attendance and offering.
+  // Missing from servers older than that feature.
+  can_record_sundays?: boolean;
   sections: Record<SectionKey, SectionAccess>;
 }
+
+// One Sunday's attendance (one headcount) and offering (GET/PUT
+// /api/sunday-records). The offering is in euro cents, null until known.
+export interface SundayRecord {
+  service_date: string;
+  attendance: number;
+  offering_cents: number | null;
+  notes: string;
+  recorded_by_name: string | null;
+  updated_at: string | null;
+}
+
+export interface SundayRecordDay {
+  service_date: string;
+  // A Sunday that has come (today or earlier); later ones can't be saved.
+  recordable: boolean;
+  record: SundayRecord | null;
+}
+
+export type SundayRecordInput = Pick<SundayRecord, "attendance" | "offering_cents" | "notes">;
