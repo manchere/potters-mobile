@@ -15,6 +15,7 @@ import {
 } from "react-native";
 
 import type { DutyType, Member } from "../api/types";
+import { formatDate, relativeSunday, toIsoDate } from "../format";
 import { radius, spacing, usePalette } from "../theme";
 import { MemberBadge } from "./index";
 
@@ -68,6 +69,10 @@ const COMPACT_MIN_CELL = 46;
 // Each person is a square card at most this big.
 const CARD_MAX = 64;
 const CARD_MAX_COMPACT = 52;
+// The Sunday lists: a list is the phone's full width, or this wide side by
+// side when two or more fit.
+const LIST_WIDTH = 300;
+const LIST_GAP = 10;
 
 const shortDate = (iso: string) =>
   new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
@@ -91,7 +96,16 @@ const monthTitle = (iso: string) =>
 // The board only says what went where (onDrop); the screen applies it.
 // changedDutyIds marks the cards with unsaved changes. While a drag is
 // under way onDragActiveChange(true) lets the screen stop its scrolling.
+//
+// variant "lists" shows one Sunday (dates[0]) instead: a list per duty --
+// stacked on a phone, side by side when there's room -- with a white card
+// per person serving it (badge, full name, notes). The same drag, tap and
+// tray rules apply; onDutyPress opens a duty to edit and onAddPerson adds
+// someone to a duty.
 export default function ScheduleBoard({
+  variant = "grid",
+  onDutyPress,
+  onAddPerson,
   dates,
   duties,
   columns = [],
@@ -123,6 +137,9 @@ export default function ScheduleBoard({
   onDrop?: (payload: BoardPayload, target: BoardTarget) => void;
   onDragActiveChange?: (active: boolean) => void;
   onDatePress?: (date: string) => void;
+  variant?: "grid" | "lists";
+  onDutyPress?: (dutyId: number) => void;
+  onAddPerson?: (date: string, dutyTypeId: number) => void;
 }) {
   const palette = usePalette();
   const tint = palette.dark ? palette.accentText : palette.primary;
@@ -455,6 +472,129 @@ export default function ScheduleBoard({
     );
   }
 
+  // The Sunday lists (variant "lists").
+  const sideBySide = boardWidth >= LIST_WIDTH * 2 + LIST_GAP;
+  const listWidth = sideBySide ? LIST_WIDTH : boardWidth;
+
+  // Someone serving a duty as a white card: badge, full name and notes.
+  // An empty duty reads "Nobody yet" in amber, so gaps stand out.
+  const personRow = (duty: BoardDuty, canEdit: boolean) => {
+    const filled = duty.member_id !== null && !!duty.member_name;
+    const changed = changedDutyIds?.has(duty.id) ?? false;
+    const you = filled && duty.member_id === highlightMemberId;
+    const payload: BoardPayload | undefined =
+      canEdit && filled ? { memberId: duty.member_id!, name: duty.member_name!, color: duty.member_color, fromDutyId: duty.id } : undefined;
+    const isSelected = !!payload && samePayload(selected, payload);
+    const inner = (
+      <View
+        style={[
+          styles.personRow,
+          { backgroundColor: palette.surface },
+          you && { borderLeftColor: tint, borderLeftWidth: 4 },
+          changed && { borderColor: palette.accentText },
+          isSelected && { borderColor: tint, backgroundColor: `${tint}14` },
+        ]}
+        accessibilityLabel={[filled ? duty.member_name : "Nobody yet", you ? "you" : null, changed ? "not saved yet" : null]
+          .filter(Boolean)
+          .join(", ")}
+      >
+        {filled ? (
+          <MemberBadge name={duty.member_name!} color={duty.member_color} size={30} />
+        ) : (
+          <View style={[styles.nobodyDot, { borderColor: palette.accentText }]} />
+        )}
+        <View style={{ flex: 1, gap: 1 }}>
+          <Text
+            style={[styles.personName, { color: filled ? (duty.member_tag ? palette.accentText : palette.strongText) : palette.accentText }]}
+            numberOfLines={1}
+          >
+            {filled ? duty.member_name : "Nobody yet"}
+          </Text>
+          {duty.member_tag ? <Text style={[styles.personNote, { color: palette.accentText }]}>{duty.member_tag}</Text> : null}
+          {duty.notes ? (
+            <Text style={[styles.personNote, { color: palette.mutedText }]} numberOfLines={2}>
+              {duty.notes}
+            </Text>
+          ) : null}
+        </View>
+        {you ? <Text style={[styles.youTag, { color: tint, backgroundColor: `${tint}18` }]}>You</Text> : null}
+        {changed ? <View style={[styles.changedDot, { backgroundColor: palette.accentText }]} /> : null}
+        {canEdit && onDutyPress && duty.id > 0 ? (
+          <Pressable onPress={() => onDutyPress(duty.id)} hitSlop={10} accessibilityLabel="Edit duty">
+            <Ionicons name="create-outline" size={18} color={palette.faintText} />
+          </Pressable>
+        ) : null}
+      </View>
+    );
+    const content = payload ? (
+      <DragHandle payload={payload} drag={drag} onTap={() => toggleSelect(payload)}>
+        {inner}
+      </DragHandle>
+    ) : (
+      inner
+    );
+    if (!canEdit) return <View key={duty.id}>{content}</View>;
+    return dropTarget({
+      id: `card:${duty.id}`,
+      target: { kind: "card", dutyId: duty.id },
+      payloadOk: cardTakes(duty.id, duty.member_id),
+      style: styles.personTarget,
+      children: content,
+    });
+  };
+
+  const renderLists = () => {
+    const date = dates[0];
+    return cols.map((col) => {
+      const here = duties.filter((duty) => duty.service_date === date && keyFor(duty.duty_type_id, duty.duty_type_name) === col.key);
+      const filled = here.filter((duty) => duty.member_id !== null && duty.member_name).length;
+      const canEdit = rowEditable(date) && col.dutyTypeId !== null;
+      const body = (
+        <>
+          <View style={styles.listHeader} accessibilityLabel={`${col.name}, ${filled}`}>
+            <Text style={styles.listIcon}>{col.icon}</Text>
+            <Text style={[styles.listTitle, { color: palette.strongText }]} numberOfLines={1}>
+              {col.name}
+            </Text>
+            <Text style={[styles.listCount, { color: filled ? palette.mutedText : palette.accentText }]}>{filled}</Text>
+          </View>
+          {here.map((duty) => personRow(duty, canEdit))}
+          {here.length === 0 ? (
+            <View style={[styles.personRow, styles.emptyRow, { borderColor: palette.accentText }]}>
+              <Text style={[styles.personNote, { color: palette.accentText, fontWeight: "600" }]}>Nobody yet</Text>
+            </View>
+          ) : null}
+          {canEdit && onAddPerson ? (
+            <Pressable
+              onPress={() => onAddPerson(date, col.dutyTypeId!)}
+              style={styles.addRow}
+              accessibilityLabel={`Add a person to ${col.name}`}
+            >
+              <Ionicons name="add" size={18} color={palette.softText} />
+              <Text style={[styles.addText, { color: palette.softText }]}>Add a person</Text>
+            </Pressable>
+          ) : null}
+        </>
+      );
+      const style = [styles.list, { width: listWidth, backgroundColor: palette.subtle }];
+      if (!canEdit) {
+        return (
+          <View key={col.key} style={style}>
+            {body}
+          </View>
+        );
+      }
+      return dropTarget({
+        id: `cell:${date}:${col.dutyTypeId}`,
+        target: { kind: "cell", date, dutyTypeId: col.dutyTypeId! },
+        payloadOk: cellTakes(date, col.dutyTypeId!),
+        style,
+        hoverStyle: { borderWidth: 2 },
+        children: body,
+      });
+    });
+  };
+
   const terms = query.trim().toLowerCase();
   const trayMembers = members.filter((member) => !terms || member.name.toLowerCase().includes(terms));
 
@@ -482,9 +622,9 @@ export default function ScheduleBoard({
                 <Text style={{ color: palette.faintText, fontSize: 12 }}>
                   {(dragging ?? selected)?.fromDutyId != null
                     ? "Drop here to take them off."
-                    : Platform.OS === "web"
-                      ? "Drag someone onto an upcoming Sunday, or tap them and then tap where they go."
-                      : "Hold and drag someone onto an upcoming Sunday, or tap them and then tap where they go."}
+                    : `${Platform.OS === "web" ? "Drag" : "Hold and drag"} someone onto ${
+                        variant === "lists" ? "a duty" : "an upcoming Sunday"
+                      }, or tap them and then tap where they go.`}
                 </Text>
                 <View style={[styles.search, { backgroundColor: palette.input, borderColor: palette.inputBorder }]}>
                   <Ionicons name="search" size={16} color={palette.faintText} />
@@ -531,7 +671,21 @@ export default function ScheduleBoard({
 
       {dates.length === 0 || cols.length === 0 ? (
         <Text style={{ color: palette.mutedText }}>No duties to show.</Text>
-      ) : boardWidth === 0 ? null : (
+      ) : boardWidth === 0 ? null : variant === "lists" ? (
+        <View style={{ gap: spacing.sm }}>
+          {/* The Sunday these lists are for, right above them (the picker is
+              further up, past the tray). */}
+          <View style={styles.listsDate}>
+            <Ionicons name="calendar-outline" size={18} color={palette.mutedText} />
+            <Text style={[styles.listsDateText, { color: palette.strongText }]}>{formatDate(dates[0])}
+              <Text style={{ color: palette.mutedText, fontWeight: "400", fontSize: 14 }}>
+                {"  "}
+                {dates[0] < toIsoDate(new Date()) ? "Past Sunday" : relativeSunday(dates[0])}
+              </Text></Text>
+          </View>
+          <View style={styles.lists}>{renderLists()}</View>
+        </View>
+      ) : (
         // Scrolls sideways only when even the compact board can't fit.
         <ScrollView horizontal scrollEnabled={!dragging && overflows} showsHorizontalScrollIndicator={overflows}>
           <View style={{ gap }}>
@@ -720,4 +874,37 @@ const styles = StyleSheet.create({
     elevation: 8,
   },
   overlayName: { fontSize: 10, fontWeight: "700" },
+  // The Sunday lists.
+  lists: { flexDirection: "row", flexWrap: "wrap", gap: LIST_GAP, alignItems: "flex-start" },
+  listsDate: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 2 },
+  listsDateText: { fontSize: 17, fontWeight: "700" },
+  list: { borderRadius: 12, borderWidth: 1, borderColor: "transparent", padding: 8, gap: 6 },
+  listHeader: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 4, paddingVertical: 2 },
+  listIcon: { fontSize: 18 },
+  listTitle: { flex: 1, fontSize: 16, fontWeight: "700" },
+  listCount: { fontSize: 14, fontWeight: "700", paddingHorizontal: 4 },
+  personTarget: { borderRadius: 8, borderWidth: 1, borderColor: "transparent" },
+  personRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: "transparent",
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    minHeight: 48,
+    shadowColor: "#000",
+    shadowOpacity: 0.1,
+    shadowRadius: 1.5,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 1,
+  },
+  emptyRow: { borderStyle: "dashed", backgroundColor: "transparent", shadowOpacity: 0, elevation: 0, justifyContent: "center" },
+  nobodyDot: { width: 30, height: 30, borderRadius: 15, borderWidth: 1.5, borderStyle: "dashed" },
+  personName: { fontSize: 15, fontWeight: "600" },
+  personNote: { fontSize: 12 },
+  youTag: { fontSize: 11, fontWeight: "700", paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999, overflow: "hidden" },
+  addRow: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 6, paddingVertical: 6, borderRadius: 8 },
+  addText: { fontSize: 14, fontWeight: "600" },
 });

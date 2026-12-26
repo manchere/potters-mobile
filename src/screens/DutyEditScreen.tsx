@@ -18,10 +18,10 @@ type Props = NativeStackScreenProps<RootStackParamList, "DutyEdit">;
 // from before keeps it as it is. An existing duty keeps
 // its duty type -- remove it and add another to change that.
 export default function DutyEditScreen({ route, navigation }: Props) {
-  const { date, duty } = route.params;
+  const { date, duty, dutyTypeId: presetTypeId } = route.params;
   const [dutyTypes, setDutyTypes] = useState<DutyType[] | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
-  const [dutyTypeId, setDutyTypeId] = useState<number | null>(duty?.duty_type_id ?? null);
+  const [dutyTypeId, setDutyTypeId] = useState<number | null>(duty?.duty_type_id ?? presetTypeId ?? null);
   const [memberId, setMemberId] = useState<number | null>(duty?.member_id ?? null);
   // Not editable here -- passed back unchanged so saving doesn't clear it.
   const backupId = duty?.support_member_id ?? null;

@@ -10,20 +10,39 @@ import { Badge, Card, DutyPill, MemberBadge, RequestBadge } from "./index";
 // color badge (FR-7.4), and -- if the date
 // collides with a day they marked away (FR-4.2) -- a prompt to ask for
 // time off, or the status of the request they already sent.
-export default function DutyCard({ duty, onPress }: { duty: Duty; onPress?: () => void }) {
+// compact: a smaller duty tag, for lists of cards (My duties).
+export default function DutyCard({
+  duty,
+  onPress,
+  compact = false,
+}: {
+  duty: Duty;
+  onPress?: () => void;
+  compact?: boolean;
+}) {
   const palette = usePalette();
   const request = duty.non_availability_request;
   const conflict = duty.conflicts_with_calendar && !request;
   return (
     <Card onPress={onPress} accent={conflict ? palette.accentText : undefined}>
       <View style={styles.top}>
-        <DutyPill icon={duty.duty_type_icon} name={duty.duty_type_name} large />
+        <View style={styles.dateRow}>
+          <Ionicons name="calendar-outline" size={16} color={palette.mutedText} />
+          <Text style={[styles.date, { color: palette.strongText }]}>{formatDate(duty.service_date)}</Text>
+          <Text style={[styles.relative, { color: palette.mutedText }]} numberOfLines={1}>
+            · {relativeSunday(duty.service_date)}
+          </Text>
+        </View>
         <Badge label="Serving" color={palette.dark ? palette.accentText : palette.primary} />
       </View>
-      <View style={styles.dateRow}>
-        <Ionicons name="calendar-outline" size={16} color={palette.mutedText} />
-        <Text style={[styles.date, { color: palette.strongText }]}>{formatDate(duty.service_date)}</Text>
-        <Text style={[styles.relative, { color: palette.mutedText }]}>· {relativeSunday(duty.service_date)}</Text>
+      <View style={styles.middle}>
+        {compact ? (
+          <View>
+            <DutyPill icon={duty.duty_type_icon} name={duty.duty_type_name} />
+          </View>
+        ) : (
+          <DutyPill icon={duty.duty_type_icon} name={duty.duty_type_name} large />
+        )}
       </View>
       <People duty={duty} />
       {duty.notes ? <Text style={[styles.notes, { color: palette.mutedText }]}>{duty.notes}</Text> : null}
@@ -69,8 +88,11 @@ function People({ duty }: { duty: Duty }) {
 }
 
 const styles = StyleSheet.create({
+  // When and the Serving badge on top, the duty itself centred in the
+  // middle as the card's headline, who serves underneath.
   top: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm },
-  dateRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 2 },
+  middle: { alignItems: "center", paddingVertical: spacing.sm },
+  dateRow: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1 },
   date: { fontSize: 15, fontWeight: "600" },
   relative: { fontSize: 13 },
   people: { gap: 6 },

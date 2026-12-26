@@ -45,7 +45,8 @@ export type RootStackParamList = {
   Register: undefined;
   Tabs: NavigatorScreenParams<TabParamList> | undefined;
   // Admins only; no duty means adding one to that Sunday.
-  DutyEdit: { date: string; duty?: Duty };
+  // dutyTypeId: a new duty of this type (the Sunday view's "Add a person").
+  DutyEdit: { date: string; duty?: Duty; dutyTypeId?: number };
   // Admins only: AI suggestions for the coming Sundays' empty duties.
   AiFill: undefined;
   SundayCount: { date?: string } | undefined;

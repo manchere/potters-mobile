@@ -10,7 +10,7 @@ import { addDays, formatDate, relativeSunday, toIsoDate, upcomingSunday } from "
 import { useFocusLoad } from "../hooks/useFocusLoad";
 import { useAppNavigation, type ScheduleView, type TabParamList } from "../navigation";
 import { spacing, usePalette } from "../theme";
-import { Badge, Banner, Button, Card, DutyPill, EmptyState, MemberBadge, Screen, Segmented, type IconName } from "../ui";
+import { Banner, Button, Card, EmptyState, Screen, Segmented, type IconName } from "../ui";
 import { confirmAction } from "../ui/confirm";
 import ScheduleBoard, { type BoardPayload, type BoardTarget } from "../ui/ScheduleBoard";
 import MyDutiesView from "./MyDutiesView";
@@ -60,7 +60,8 @@ export default function ScheduleScreen() {
 // are read-only for everyone. "Fill with AI" (AiFillScreen) suggests
 // people for the coming Sundays' empty duties.
 //
-// List / Month switches between a row per duty and the month board
+// List / Month switches between the Sunday's lists -- one per duty, a
+// card per person (ui/ScheduleBoard, variant "lists") -- and the month board
 // (ui/ScheduleBoard): a row per Sunday, a column per duty, people as
 // cards. An Admin fills several Sundays at once by dragging people from
 // the tray into cells, onto someone (swapping) and back to the tray to
@@ -91,7 +92,15 @@ function SundayView() {
     refresh();
   }, [date, refresh]);
 
-  const step = (weeks: number) => setDate((current) => toIsoDate(addDays(new Date(`${current}T00:00:00`), weeks * 7)));
+  const step = async (weeks: number) => {
+    const next = toIsoDate(addDays(new Date(`${date}T00:00:00`), weeks * 7));
+    if (next.slice(0, 7) !== date.slice(0, 7) && savedDraft && draftOps(savedDraft).length > 0) {
+      if (!(await confirmAction("Discard your changes?", "The moves you haven't saved on this month will be lost.", "Discard"))) return;
+      savedDraft = null;
+      setDraftState(null);
+    }
+    setDate(next);
+  };
   const day = data?.date === date ? data : null;
   const canEdit = access.can_manage_schedule && (day?.editable ?? date >= today);
   const tint = palette.dark ? palette.accentText : palette.primary;
@@ -117,14 +126,13 @@ function SundayView() {
   const monthSundays = useMemo(() => sundaysIn(month), [month]);
   const [monthDays, setMonthDays] = useState<ScheduleDay[] | null>(null);
   const loadMonth = useCallback(async () => {
-    if (layout !== "month") return;
     try {
       const days = await Promise.all(monthSundays.map((sunday) => api.schedule.forDate(sunday)));
       setMonthDays(days);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Couldn't load the month.");
     }
-  }, [layout, monthSundays]);
+  }, [monthSundays]);
   useFocusEffect(
     useCallback(() => {
       loadMonth();
@@ -142,6 +150,14 @@ function SundayView() {
     savedDraft = next;
     setDraftState(next);
   };
+  // A draft belongs to its month: moving to another one drops it (the
+  // arrows ask first when it has unsaved moves).
+  useEffect(() => {
+    if (savedDraft && savedDraft.month !== month) {
+      savedDraft = null;
+      setDraftState(null);
+    }
+  }, [month]);
   const ops = useMemo(() => (draft ? draftOps(draft) : []), [draft]);
   const dirty = ops.length > 0;
   const changedDutyIds = useMemo(
@@ -149,7 +165,10 @@ function SundayView() {
     [ops],
   );
   // What the board shows: the draft while there is one, else the server's.
-  const shownDuties = draft?.duties ?? monthDays?.flatMap((d) => d.duties) ?? [];
+  const monthReady = !!monthDays && monthDays[0]?.date.slice(0, 7) === month;
+  const shownDuties = draft?.duties ?? (monthReady ? monthDays!.flatMap((d) => d.duties) : []);
+  // The Sunday view's duties: the month's (draft included) once loaded.
+  const sundayDuties = monthReady ? shownDuties.filter((duty) => duty.service_date === date) : (day?.duties ?? []);
 
   // Leaving the web page with unsaved moves asks first.
   useEffect(() => {
@@ -172,16 +191,16 @@ function SundayView() {
     setMonth(toIsoDate(first).slice(0, 7));
   };
 
-  // The grid's columns and member tray, once an Admin opens it.
+  // The duties (lists / columns) and the member tray, for an Admin.
   useEffect(() => {
-    if (layout !== "month" || !access.can_manage_schedule || dutyTypes.length > 0) return;
+    if (!access.can_manage_schedule || dutyTypes.length > 0) return;
     Promise.all([api.dutyTypes.list(), api.members.list()])
       .then(([types, people]) => {
         setDutyTypes(types);
         setMembers(people.sort((a, b) => a.name.localeCompare(b.name)));
       })
       .catch((err) => setActionError(err instanceof Error ? err.message : "Couldn't load duties and members."));
-  }, [layout, access.can_manage_schedule, dutyTypes.length]);
+  }, [access.can_manage_schedule, dutyTypes.length]);
 
   // Runs a schedule change, then reloads what's on screen.
   const change = async (work: () => Promise<unknown>) => {
@@ -201,8 +220,8 @@ function SundayView() {
   // What a drop on the board means -- the same rules as the desktop board.
   // It changes only the draft; nothing is sent until "Save changes".
   const applyDrop = (payload: BoardPayload, target: BoardTarget) => {
-    if (!access.can_manage_schedule || busy) return;
-    const base = draft ?? startDraft(shownDuties);
+    if (!access.can_manage_schedule || busy || !monthReady) return;
+    const base = draft ?? startDraft(month, shownDuties);
     const duties = base.duties.map((duty) => ({ ...duty }));
     const touched = new Set(base.touched);
     const member = members.find((m) => m.id === payload.memberId);
@@ -408,14 +427,14 @@ function SundayView() {
       {notice ? <Banner tone="success">{notice}</Banner> : null}
       {dirty && layout === "list" ? (
         <Banner tone="info" icon="create-outline">
-          You have unsaved changes on the Month board.
+          Save or discard your moves to edit or add duties one at a time.
         </Banner>
       ) : null}
       {layout === "list" && day && !day.editable && access.can_manage_schedule ? (
         <Banner tone="info" icon="lock-closed">This Sunday has passed, so its schedule can't be changed.</Banner>
       ) : null}
 
-      {canEdit && layout === "list" ? <Button title="Add Duty" icon="add" onPress={() => openDuty()} /> : null}
+      {canEdit && layout === "list" && !dirty ? <Button title="Add Duty" icon="add" onPress={() => openDuty()} /> : null}
       {access.can_manage_schedule ? (
         <Button
           title="Fill Upcoming Sundays with AI"
@@ -455,17 +474,33 @@ function SundayView() {
         />
       ) : null}
 
-      {day && layout === "list" && day.duties.length > 0
-        ? day.duties.map((duty) => (
-            <ScheduleRow
-              key={duty.id}
-              duty={duty}
-              myId={user?.id ?? -1}
-              onPress={canEdit ? () => openDuty(duty) : undefined}
-            />
-          ))
-        : null}
-      {layout === "list" && day && day.duties.length === 0 ? (
+      {layout === "list" && day && (sundayDuties.length > 0 || dutyTypes.length > 0) ? (
+        <ScheduleBoard
+          variant="lists"
+          dates={[date]}
+          duties={sundayDuties}
+          changedDutyIds={changedDutyIds}
+          columns={dutyTypes}
+          members={members}
+          editable={canEdit && monthReady && dutyTypes.length > 0}
+          editableFrom={today}
+          highlightMemberId={user?.id}
+          onDrop={applyDrop}
+          onDragActiveChange={setDragActive}
+          // Editing or adding one at a time saves straight away, so not
+          // while there are unsaved moves.
+          onDutyPress={
+            dirty
+              ? undefined
+              : (id) => {
+                  const duty = sundayDuties.find((d) => d.id === id);
+                  if (duty) openDuty(duty);
+                }
+          }
+          onAddPerson={dirty ? undefined : (when, dutyTypeId) => navigation.navigate("DutyEdit", { date: when, dutyTypeId })}
+        />
+      ) : null}
+      {layout === "list" && day && sundayDuties.length === 0 && dutyTypes.length === 0 ? (
         <EmptyState
           icon="calendar-outline"
           title="No one scheduled yet"
@@ -525,9 +560,9 @@ type DraftOp =
 let savedDraft: Draft | null = null;
 let nextTempId = -1;
 
-function startDraft(duties: Duty[]): Draft {
+function startDraft(month: string, duties: Duty[]): Draft {
   return {
-    month: duties[0]?.service_date.slice(0, 7) ?? "",
+    month,
     duties: duties.map((duty) => ({ ...duty })),
     base: duties.map((duty) => ({ ...duty })),
     touched: [],
@@ -565,45 +600,10 @@ function toInput(duty: Duty): DutyInput {
   };
 }
 
-function ScheduleRow({ duty, myId, onPress }: { duty: Duty; myId: number; onPress?: () => void }) {
-  const palette = usePalette();
-  const mine = duty.member_id === myId;
-  return (
-    <Card onPress={onPress} accent={mine ? (palette.dark ? palette.accentText : palette.primary) : undefined}>
-      <View style={styles.top}>
-        <DutyPill icon={duty.duty_type_icon} name={duty.duty_type_name} />
-        {mine ? <Badge label="You" color={palette.dark ? palette.accentText : palette.primary} /> : null}
-      </View>
-      <View style={styles.person}>
-        {duty.member_name ? (
-          <MemberBadge name={duty.member_name} color={duty.member_color} size={36} />
-        ) : (
-          <View style={[styles.nobody, { borderColor: palette.inputBorder }]} />
-        )}
-        <View style={{ flex: 1 }}>
-          <Text
-            style={[styles.name, { color: duty.member_name ? palette.strongText : palette.accentText }]}
-            numberOfLines={1}
-          >
-            {duty.member_name ?? ""}
-          </Text>
-        </View>
-        {onPress ? <Ionicons name="create-outline" size={20} color={palette.faintText} /> : null}
-      </View>
-      {duty.notes ? <Text style={[styles.notes, { color: palette.mutedText }]}>{duty.notes}</Text> : null}
-    </Card>
-  );
-}
-
 const styles = StyleSheet.create({
   switcher: { paddingHorizontal: spacing.lg, paddingTop: spacing.md },
   dateCard: { flexDirection: "row", alignItems: "center", paddingVertical: spacing.md },
   date: { fontSize: 18, fontWeight: "700" },
-  top: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  person: { flexDirection: "row", alignItems: "center", gap: spacing.md },
-  nobody: { width: 36, height: 36, borderRadius: 18, borderWidth: 1.5, borderStyle: "dashed" },
-  name: { fontSize: 16, fontWeight: "700" },
-  notes: { fontSize: 13, fontStyle: "italic" },
   saveBar: {
     position: "absolute",
     left: spacing.md,

@@ -60,6 +60,7 @@ export default function MyDutiesView() {
         <View style={{ marginBottom: spacing.sm }}>
           <DutyCard
             duty={item}
+            compact
             onPress={
               item.non_availability_request
                 ? undefined

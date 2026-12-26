@@ -388,7 +388,7 @@ const styles = StyleSheet.create({
   fieldError: { fontSize: 12 },
   pill: { alignSelf: "flex-start", borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 5 },
   pillText: { fontSize: 14, fontWeight: "600" },
-  pillLarge: { paddingHorizontal: 16, paddingVertical: 8, flexShrink: 1 },
+  pillLarge: { alignSelf: "center", paddingHorizontal: 16, paddingVertical: 8, flexShrink: 1 },
   pillTextLarge: { fontSize: 20, fontWeight: "700" },
   badge: { alignSelf: "flex-start", borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 3 },
   badgeText: { fontSize: 12, fontWeight: "700" },
