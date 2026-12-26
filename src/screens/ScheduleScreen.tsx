@@ -60,7 +60,7 @@ export default function ScheduleScreen() {
 // are read-only for everyone. "Fill with AI" (AiFillScreen) suggests
 // people for the coming Sundays' empty duties.
 //
-// List / Month switches between the Sunday's lists -- one per duty, a
+// One Sunday / Several Sundays switches between the Sunday's lists -- one per duty, a
 // card per person (ui/ScheduleBoard, variant "lists") -- and the month board
 // (ui/ScheduleBoard): a row per Sunday, a column per duty, people as
 // cards. An Admin fills several Sundays at once by dragging people from
@@ -105,7 +105,7 @@ function SundayView() {
   const canEdit = access.can_manage_schedule && (day?.editable ?? date >= today);
   const tint = palette.dark ? palette.accentText : palette.primary;
 
-  const openDuty = (duty?: Duty) => navigation.navigate("DutyEdit", { date, duty });
+  const openDuty = (duty?: Duty) => navigation.navigate("DutyEdit", { date: duty?.service_date ?? date, duty });
 
   const [layout, setLayoutState] = useState<"list" | "month">(rememberedLayout);
   const setLayout = (next: "list" | "month") => {
@@ -366,7 +366,7 @@ function SundayView() {
     change(() => Promise.all(day.duties.map((duty) => api.duties.remove(duty.id))));
   };
 
-  const monthName = new Date(`${month}-01T00:00:00`).toLocaleDateString(undefined, { month: "long", year: "numeric" });
+  const monthName = new Date(`${month}-01T00:00:00`).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
 
   return (
     <View style={{ flex: 1 }}>
@@ -380,8 +380,8 @@ function SundayView() {
     >
       <Segmented
         options={[
-          { key: "list", label: "List", icon: "list-outline" },
-          { key: "month", label: "Month", icon: "grid-outline" },
+          { key: "list", label: "One Sunday", icon: "today-outline" },
+          { key: "month", label: "Several Sundays", icon: "albums-outline" },
         ]}
         value={layout}
         onChange={setLayout}

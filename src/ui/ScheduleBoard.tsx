@@ -75,10 +75,10 @@ const LIST_WIDTH = 300;
 const LIST_GAP = 10;
 
 const shortDate = (iso: string) =>
-  new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+  new Date(`${iso}T00:00:00`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
 const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
 const monthTitle = (iso: string) =>
-  new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { month: "long", year: "numeric" });
+  new Date(`${iso}T00:00:00`).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
 
 // Several Sundays as a Kanban-style board: a row per Sunday (new Sundays
 // stack downward, so it never grows sideways), a column per duty, and in
@@ -97,7 +97,8 @@ const monthTitle = (iso: string) =>
 // changedDutyIds marks the cards with unsaved changes. While a drag is
 // under way onDragActiveChange(true) lets the screen stop its scrolling.
 //
-// variant "lists" shows one Sunday (dates[0]) instead: a list per duty --
+// variant "lists" shows each Sunday as a section instead: its date, then a
+// list per duty --
 // stacked on a phone, side by side when there's room -- with a white card
 // per person serving it (badge, full name, notes). The same drag, tap and
 // tray rules apply; onDutyPress opens a duty to edit and onAddPerson adds
@@ -306,7 +307,10 @@ export default function ScheduleBoard({
     : Math.floor(fullCell);
   const overflows = compact && cellWidth * cols.length + COMPACT_DATE_WIDTH + cols.length * COMPACT_GAP > boardWidth;
   // The square card: as big as the cell allows, up to a cap.
-  const cellPadding = compact ? 2 : 4;
+  const cellPadding = compact ? 2 : 3;
+  // A wide cell hugs its row cards (38 tall), so the column is as slim as
+  // the cards in it; a compact one fits its square cards.
+  const ROW_CARD_HEIGHT = 38;
   const cardSize = Math.min(compact ? CARD_MAX_COMPACT : CARD_MAX, cellWidth - cellPadding * 2 - 2);
 
   const counts = new Map<number, number>();
@@ -325,11 +329,36 @@ export default function ScheduleBoard({
     const size = opts.size ?? cardSize;
     const isSelected = !!opts.payload && samePayload(selected, opts.payload);
     const badge = Math.max(18, Math.round(size * 0.46));
-    const body = (
+    // In a roomy cell: a white row card -- badge and full name, as in the
+    // Sunday lists. (Phones and the tray keep the small square card.)
+    const wide = !compact && opts.size === undefined;
+    const body = wide ? (
+      <View
+        style={[
+          styles.rowCard,
+          { width: cellWidth - cellPadding * 2 - 2, backgroundColor: palette.surface },
+          opts.you && { borderLeftColor: tint, borderLeftWidth: 4 },
+          opts.changed && { borderColor: palette.accentText },
+          isSelected && { borderColor: tint, backgroundColor: `${tint}14` },
+        ]}
+        accessibilityLabel={[name, opts.tag, opts.changed ? "not saved yet" : null].filter(Boolean).join(", ")}
+      >
+        <MemberBadge name={name} color={color} size={24} />
+        <Text style={[styles.rowCardName, { color: opts.tag ? palette.accentText : palette.strongText }]} numberOfLines={1}>
+          {name}
+        </Text>
+        {opts.changed ? <View style={[styles.changedDot, { backgroundColor: palette.accentText }]} /> : null}
+        {opts.onRemove ? (
+          <Pressable onPress={opts.onRemove} hitSlop={8} accessibilityLabel={`Take ${name} off`}>
+            <Ionicons name="close" size={14} color={palette.faintText} />
+          </Pressable>
+        ) : null}
+      </View>
+    ) : (
       <View
         style={[
           styles.card,
-          { width: size, height: size, backgroundColor: palette.surface, borderColor: palette.border },
+          { width: size, height: size, backgroundColor: palette.surface },
           isSelected && { borderColor: tint, borderWidth: 2, backgroundColor: `${tint}14` },
           opts.changed && !isSelected && { borderColor: palette.accentText },
         ]}
@@ -378,9 +407,18 @@ export default function ScheduleBoard({
       })
     ) : (
       <View
-        style={[styles.card, styles.emptyCard, { width: cardSize, height: cardSize, borderColor: changed ? palette.accentText : palette.inputBorder }]}
+        style={[
+          styles.card,
+          styles.emptyCard,
+          compact ? { width: cardSize, height: cardSize } : { width: cellWidth - cellPadding * 2 - 2, height: 38 },
+          { borderColor: palette.accentText },
+        ]}
       >
-        <Ionicons name="person-add-outline" size={16} color={palette.faintText} />
+        {compact ? (
+          <Ionicons name="person-add-outline" size={16} color={palette.accentText} />
+        ) : (
+          <Text style={[styles.emptyText, { color: palette.accentText }]}>Nobody yet</Text>
+        )}
       </View>
     );
     if (!canEdit) return <View key={duty.id}>{content}</View>;
@@ -401,7 +439,11 @@ export default function ScheduleBoard({
       <>
         {here.map((duty) => dutyCard(duty, canEdit))}
         {here.length === 0 ? (
-          <Text style={[styles.hint, { color: palette.faintText }]}>{canEdit ? "+" : "—"}</Text>
+          canEdit && !compact ? (
+            <Text style={[styles.emptyText, { color: palette.accentText }]}>Nobody yet</Text>
+          ) : (
+            <Text style={[styles.hint, { color: canEdit ? palette.accentText : palette.faintText }]}>{canEdit ? "+" : "—"}</Text>
+          )
         ) : null}
       </>
     );
@@ -410,9 +452,9 @@ export default function ScheduleBoard({
       {
         width: cellWidth,
         padding: cellPadding,
-        minHeight: cardSize + cellPadding * 2 + 2,
-        backgroundColor: canEdit ? palette.surface : palette.surfaceAlt,
-        borderColor: highlighted ? tint : palette.border,
+        minHeight: (compact ? cardSize : ROW_CARD_HEIGHT) + cellPadding * 2 + 2,
+        backgroundColor: "transparent", // the page shows through: only the cards stand out
+        borderColor: "transparent",
       },
     ];
     if (!canEdit) {
@@ -460,7 +502,7 @@ export default function ScheduleBoard({
             <>
               <Text style={[styles.compactDay, { color: highlighted ? tint : palette.strongText }]}>{day.getDate()}</Text>
               <Text style={[styles.compactMonth, { color: highlighted ? tint : palette.mutedText }]}>
-                {day.toLocaleDateString(undefined, { month: "short" })}
+                {day.toLocaleDateString("en-GB", { month: "short" })}
               </Text>
             </>
           ) : (
@@ -543,8 +585,7 @@ export default function ScheduleBoard({
     });
   };
 
-  const renderLists = () => {
-    const date = dates[0];
+  const renderLists = (date: string) => {
     return cols.map((col) => {
       const here = duties.filter((duty) => duty.service_date === date && keyFor(duty.duty_type_id, duty.duty_type_name) === col.key);
       const filled = here.filter((duty) => duty.member_id !== null && duty.member_name).length;
@@ -672,18 +713,31 @@ export default function ScheduleBoard({
       {dates.length === 0 || cols.length === 0 ? (
         <Text style={{ color: palette.mutedText }}>No duties to show.</Text>
       ) : boardWidth === 0 ? null : variant === "lists" ? (
-        <View style={{ gap: spacing.sm }}>
-          {/* The Sunday these lists are for, right above them (the picker is
-              further up, past the tray). */}
-          <View style={styles.listsDate}>
-            <Ionicons name="calendar-outline" size={18} color={palette.mutedText} />
-            <Text style={[styles.listsDateText, { color: palette.strongText }]}>{formatDate(dates[0])}
-              <Text style={{ color: palette.mutedText, fontWeight: "400", fontSize: 14 }}>
-                {"  "}
-                {dates[0] < toIsoDate(new Date()) ? "Past Sunday" : relativeSunday(dates[0])}
-              </Text></Text>
-          </View>
-          <View style={styles.lists}>{renderLists()}</View>
+        // A section per Sunday: its date (tap to pick it), then its lists.
+        <View style={{ gap: spacing.lg }}>
+          {dates.map((date) => {
+            const picked = dates.length > 1 && date === highlightDate;
+            return (
+              <View key={date} style={{ gap: spacing.sm }}>
+                <Pressable
+                  onPress={onDatePress ? () => onDatePress(date) : undefined}
+                  disabled={!onDatePress}
+                  style={[styles.listsDate, picked && { backgroundColor: `${tint}18` }]}
+                  accessibilityLabel={formatDate(date)}
+                >
+                  <Ionicons name="calendar-outline" size={18} color={picked ? tint : palette.mutedText} />
+                  <Text style={[styles.listsDateText, { color: picked ? tint : palette.strongText }]}>
+                    {formatDate(date)}
+                    <Text style={{ color: palette.mutedText, fontWeight: "400", fontSize: 14 }}>
+                      {"  "}
+                      {date < toIsoDate(new Date()) ? "Past Sunday" : relativeSunday(date)}
+                    </Text>
+                  </Text>
+                </Pressable>
+                <View style={styles.lists}>{renderLists(date)}</View>
+              </View>
+            );
+          })}
         </View>
       ) : (
         // Scrolls sideways only when even the compact board can't fit.
@@ -811,7 +865,7 @@ const styles = StyleSheet.create({
   columnIcon: { fontSize: 18 },
   columnIconFull: { fontSize: 20 },
   columnName: { fontSize: 9, fontWeight: "700" },
-  columnNameFull: { fontSize: 12, fontWeight: "700" },
+  columnNameFull: { fontSize: 14, fontWeight: "700" },
   dateCell: { borderRadius: radius.md, padding: 2, justifyContent: "center", alignItems: "center" },
   compactDay: { fontSize: 17, fontWeight: "800" },
   compactMonth: { fontSize: 10, fontWeight: "700", textTransform: "uppercase" },
@@ -827,15 +881,39 @@ const styles = StyleSheet.create({
   },
   hint: { fontSize: 14, textAlign: "center", alignSelf: "center" },
   cardTarget: { borderRadius: radius.sm },
+  // A small white card with a soft shadow, no box line.
   card: {
     borderWidth: 1,
+    borderColor: "transparent",
     borderRadius: radius.sm,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 2,
     gap: 1,
+    shadowColor: "#000",
+    shadowOpacity: 0.1,
+    shadowRadius: 1.5,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 1,
   },
-  emptyCard: { borderStyle: "dashed", backgroundColor: "transparent" },
+  emptyCard: { borderStyle: "dashed", backgroundColor: "transparent", shadowOpacity: 0, elevation: 0 },
+  emptyText: { fontSize: 12, fontWeight: "600", textAlign: "center", alignSelf: "center" },
+  rowCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: "transparent",
+    paddingHorizontal: 6,
+    paddingVertical: 6,
+    shadowColor: "#000",
+    shadowOpacity: 0.1,
+    shadowRadius: 1.5,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 1,
+  },
+  rowCardName: { flex: 1, fontSize: 13, fontWeight: "600" },
   badgeRing: { borderWidth: 2, borderRadius: 999, padding: 1 },
   cardName: { fontWeight: "700", maxWidth: "100%" },
   changedDot: { position: "absolute", top: 3, left: 3, width: 6, height: 6, borderRadius: 3 },
@@ -876,7 +954,7 @@ const styles = StyleSheet.create({
   overlayName: { fontSize: 10, fontWeight: "700" },
   // The Sunday lists.
   lists: { flexDirection: "row", flexWrap: "wrap", gap: LIST_GAP, alignItems: "flex-start" },
-  listsDate: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 2 },
+  listsDate: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 6, paddingVertical: 4, borderRadius: 8 },
   listsDateText: { fontSize: 17, fontWeight: "700" },
   list: { borderRadius: 12, borderWidth: 1, borderColor: "transparent", padding: 8, gap: 6 },
   listHeader: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 4, paddingVertical: 2 },
