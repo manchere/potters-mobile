@@ -195,11 +195,12 @@ export function MemberBadge({ name, color, size = 32 }: { name: string; color?: 
 }
 
 // A duty type as a rounded pill with its icon -- the desktop's duty tag.
-export function DutyPill({ icon, name }: { icon: string; name: string }) {
+// large: the headline of a duty card (e.g. Home's next duty).
+export function DutyPill({ icon, name, large = false }: { icon: string; name: string; large?: boolean }) {
   const palette = usePalette();
   return (
-    <View style={[styles.pill, { backgroundColor: palette.subtle }]}>
-      <Text style={[styles.pillText, { color: palette.strongText }]}>
+    <View style={[styles.pill, large && styles.pillLarge, { backgroundColor: palette.subtle }]}>
+      <Text style={[styles.pillText, large && styles.pillTextLarge, { color: palette.strongText }]} numberOfLines={1}>
         {icon} {name}
       </Text>
     </View>
@@ -387,6 +388,8 @@ const styles = StyleSheet.create({
   fieldError: { fontSize: 12 },
   pill: { alignSelf: "flex-start", borderRadius: radius.pill, paddingHorizontal: 12, paddingVertical: 5 },
   pillText: { fontSize: 14, fontWeight: "600" },
+  pillLarge: { paddingHorizontal: 16, paddingVertical: 8, flexShrink: 1 },
+  pillTextLarge: { fontSize: 20, fontWeight: "700" },
   badge: { alignSelf: "flex-start", borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 3 },
   badgeText: { fontSize: 12, fontWeight: "700" },
   banner: { flexDirection: "row", gap: spacing.sm, borderRadius: radius.md, padding: spacing.md, alignItems: "flex-start" },

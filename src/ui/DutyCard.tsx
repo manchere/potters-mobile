@@ -17,7 +17,7 @@ export default function DutyCard({ duty, onPress }: { duty: Duty; onPress?: () =
   return (
     <Card onPress={onPress} accent={conflict ? palette.accentText : undefined}>
       <View style={styles.top}>
-        <DutyPill icon={duty.duty_type_icon} name={duty.duty_type_name} />
+        <DutyPill icon={duty.duty_type_icon} name={duty.duty_type_name} large />
         <Badge label="Serving" color={palette.dark ? palette.accentText : palette.primary} />
       </View>
       <View style={styles.dateRow}>
