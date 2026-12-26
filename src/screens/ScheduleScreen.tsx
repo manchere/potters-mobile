@@ -437,7 +437,7 @@ function SundayView() {
       {canEdit && layout === "list" && !dirty ? <Button title="Add Duty" icon="add" onPress={() => openDuty()} /> : null}
       {access.can_manage_schedule ? (
         <Button
-          title="Fill Upcoming Sundays with AI"
+          title="Plan with AI"
           icon="sparkles-outline"
           variant="secondary"
           onPress={() => navigation.navigate("AiFill")}

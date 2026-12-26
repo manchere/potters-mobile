@@ -159,7 +159,7 @@ export default function RootNavigator() {
           <>
             <Stack.Screen name="Tabs" component={Tabs} options={{ headerShown: false }} />
             <Stack.Screen name="DutyEdit" component={DutyEditScreen} options={{ title: "Duty", presentation: "modal" }} />
-            <Stack.Screen name="AiFill" component={AiFillScreen} options={{ title: "Fill with AI", presentation: "modal" }} />
+            <Stack.Screen name="AiFill" component={AiFillScreen} options={{ title: "Plan with AI", presentation: "modal" }} />
             <Stack.Screen name="SundayCount" component={SundayCountScreen} options={{ title: "Sunday Count" }} />
             <Stack.Screen name="Songs" component={SongsScreen} options={{ title: "Songs" }} />
             <Stack.Screen name="SongDetail" component={SongDetailScreen} options={{ title: "Song" }} />

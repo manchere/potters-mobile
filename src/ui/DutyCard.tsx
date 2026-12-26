@@ -10,7 +10,8 @@ import { Badge, Card, DutyPill, MemberBadge, RequestBadge } from "./index";
 // color badge (FR-7.4), and -- if the date
 // collides with a day they marked away (FR-4.2) -- a prompt to ask for
 // time off, or the status of the request they already sent.
-// compact: a smaller duty tag, for lists of cards (My duties).
+// compact: for lists of cards (My duties) -- a smaller duty tag, with who
+// serves on the same line.
 export default function DutyCard({
   duty,
   onPress,
@@ -35,16 +36,29 @@ export default function DutyCard({
         </View>
         <Badge label="Serving" color={palette.dark ? palette.accentText : palette.primary} />
       </View>
-      <View style={styles.middle}>
-        {compact ? (
-          <View>
-            <DutyPill icon={duty.duty_type_icon} name={duty.duty_type_name} />
+      {compact ? (
+        // My duties: the duty and who serves on one line.
+        <View style={styles.sameLine}>
+          <DutyPill icon={duty.duty_type_icon} name={duty.duty_type_name} />
+          <View style={styles.sameLinePerson}>
+            {duty.member_name ? (
+              <MemberBadge name={duty.member_name} color={duty.member_color} size={22} />
+            ) : (
+              <View style={[styles.nobody, { borderColor: palette.inputBorder }]} />
+            )}
+            <Text style={[styles.personText, { color: palette.softText }]} numberOfLines={1}>
+              {duty.member_name ?? "—"}
+            </Text>
           </View>
-        ) : (
-          <DutyPill icon={duty.duty_type_icon} name={duty.duty_type_name} large />
-        )}
-      </View>
-      <People duty={duty} />
+        </View>
+      ) : (
+        <>
+          <View style={styles.middle}>
+            <DutyPill icon={duty.duty_type_icon} name={duty.duty_type_name} large />
+          </View>
+          <People duty={duty} />
+        </>
+      )}
       {duty.notes ? <Text style={[styles.notes, { color: palette.mutedText }]}>{duty.notes}</Text> : null}
       {conflict ? (
         <View style={[styles.conflict, { backgroundColor: palette.accentBg }]}>
@@ -92,6 +106,8 @@ const styles = StyleSheet.create({
   // middle as the card's headline, who serves underneath.
   top: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm },
   middle: { alignItems: "center", paddingVertical: spacing.sm },
+  sameLine: { flexDirection: "row", alignItems: "center", gap: spacing.md },
+  sameLinePerson: { flex: 1, flexDirection: "row", alignItems: "center", gap: spacing.sm },
   dateRow: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1 },
   date: { fontSize: 15, fontWeight: "600" },
   relative: { fontSize: 13 },
